@@ -5,7 +5,10 @@ This file contains fixtures that can be used across all test files.
 """
 
 import pytest
-from mcp_server import UniversalCompletenessKnowledgeBase, UniversalCompletenessMCPServer
+from mcp_server import (
+    UniversalCompletenessKnowledgeBase,
+    UniversalCompletenessMCPServer,
+)
 
 
 @pytest.fixture
@@ -24,23 +27,23 @@ def mcp_server():
 def sample_content_types():
     """Provide sample content types for testing."""
     return [
-        ('code', 'python'),
-        ('code', 'javascript'),
-        ('code', 'java'),
-        ('documentation', 'markdown'),
-        ('visual', 'mermaid'),
-        ('ui_ux', 'react_components'),
-        ('configuration', 'terraform'),
+        ("code", "python"),
+        ("code", "javascript"),
+        ("code", "java"),
+        ("documentation", "markdown"),
+        ("visual", "mermaid"),
+        ("ui_ux", "react_components"),
+        ("configuration", "terraform"),
     ]
 
 
 @pytest.fixture
 def sample_implemented_components():
     """Provide sample implemented components for testing."""
-    return ['unit_tests', 'linting', 'documentation', 'security_scan']
+    return ["unit_tests", "linting", "documentation", "security_scan"]
 
 
 @pytest.fixture
 def minimal_components():
     """Provide minimal components for testing incomplete scenarios."""
-    return ['unit_tests']
+    return ["unit_tests"]

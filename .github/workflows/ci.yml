@@ -65,8 +65,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Run Gitleaks
-        # Pin major; for maximum supply-chain hardening, pin to a commit SHA.
+      - name: Run Gitleaks (act-compatible)
+        if: ${{ env.ACT == 'true' }}
+        run: |
+          set -e
+          GL_VERSION=8.18.4
+          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks detect --source . --redact --no-git
+      - name: Run Gitleaks (GitHub Action)
+        if: ${{ env.ACT != 'true' }}
         uses: gitleaks/gitleaks-action@v2
         with:
           args: detect --source . --redact
