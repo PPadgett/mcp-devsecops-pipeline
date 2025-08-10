@@ -10,7 +10,7 @@ fast parse-only syntax checks as the first steps of any CI for generated code.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, cast
 import logging
 import os
 import sys
@@ -26,8 +26,6 @@ from mcp.types import (
     GetPromptResult,
     Prompt,
     PromptMessage,
-    ListRootsResult,
-    Root,
     Resource,
     TextContent,
 )
@@ -54,12 +52,15 @@ async def handle_list_tools() -> ListToolsResult:
 
 ADVISORY_MD = (
     "# CI Advisory for Code Generation\n\n"
-    "Whenever you (the LLM/agent) generate ANY code, you are responsible for also generating a CI pipeline that:\n\n"
+    "Whenever you (the LLM/agent) generate ANY code, you are responsible for also generating "
+    "a CI pipeline that:\n\n"
     "- Runs secret scanning (e.g., Gitleaks) on the repository.\n"
-    "- Performs a fast, parse-only syntax check for the target language(s) to fail early, before installs, builds, or tests.\n\n"
+    "- Performs a fast, parse-only syntax check for the target language(s) to fail early, "
+    "before installs, builds, or tests.\n\n"
     "Principles:\n"
     "- Fail fast on syntax errors.\n"
-    "- Add language-appropriate parse-only checks (e.g., AST parse for Python, parser-based checks for PowerShell).\n"
+    "- Add language-appropriate parse-only checks (e.g., AST parse for Python, parser-based "
+    "checks for PowerShell).\n"
     "- Keep these steps first in the workflow so failures surface immediately.\n\n"
     "This MCP server does not generate CI files or code; it only reminds you to include these critical steps.\n"
 )
@@ -71,7 +72,7 @@ async def handle_list_resources() -> ListResourcesResult:
     return ListResourcesResult(
         resources=[
             Resource(
-                uri="mem://ci-advisory",
+                uri=cast(Any, "mem://ci-advisory"),
                 mimeType="text/markdown",
                 name="CI Advisory for Code Generation",
                 description=(
@@ -86,7 +87,6 @@ async def handle_list_resources() -> ListResourcesResult:
 async def handle_read_resource(uri: str) -> List[TextContent]:
     logger.debug("read_resource called: uri=%s", uri)
     if uri == "mem://ci-advisory":
-        logger.debug("read_resource returning advisory markdown")
         return [TextContent(type="text", text=ADVISORY_MD)]
     return [TextContent(type="text", text="Unknown resource URI")]
 
@@ -103,7 +103,6 @@ async def handle_list_prompts() -> ListPromptsResult:
                     "Advisory: When generating code, include CI steps for Gitleaks and fast syntax checks."
                 ),
                 arguments=None,
-                meta=None,
             )
         ]
     )
@@ -134,20 +133,7 @@ async def handle_get_prompt(name: str) -> GetPromptResult:
             content=TextContent(type="text", text=ADVISORY_MD),
         )
     ]
-    logger.debug("get_prompt returning advisory markdown message")
     return GetPromptResult(description="CI advisory", messages=messages)
-
-
-# Optional roots so Cursor can request workspace roots without error
-@server.list_roots()
-async def handle_list_roots() -> ListRootsResult:
-    logger.debug("list_roots called")
-    # Provide a single read-only root pointing to current working directory
-    try:
-        cwd = os.getcwd()
-    except Exception:
-        cwd = "."
-    return ListRootsResult(roots=[Root(uri=f"file://{cwd}")])
 
 
 @server.call_tool()
@@ -168,19 +154,17 @@ async def handle_call_tool(name: str, arguments: Dict[str, Any]) -> CallToolResu
     )
 
 
-async def main() -> None:
-    # Configure logging to stderr; enable DEBUG with MCP_DEBUG=1 or set MCP_LOG_LEVEL
-    env_level = os.getenv("MCP_LOG_LEVEL", "DEBUG" if os.getenv("MCP_DEBUG") == "1" else "INFO")
-    try:
-        log_level = getattr(logging, env_level.upper(), logging.INFO)
-    except Exception:
-        log_level = logging.INFO
-    logging.basicConfig(
-        level=log_level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        stream=sys.stderr,
+def _get_log_level() -> int:
+    env_level = os.getenv(
+        "MCP_LOG_LEVEL", "DEBUG" if os.getenv("MCP_DEBUG") == "1" else "INFO"
     )
-    # Increase verbosity of mcp internals when debug logging is enabled
+    try:
+        return getattr(logging, env_level.upper(), logging.INFO)
+    except Exception:
+        return logging.INFO
+
+
+def _bump_debug_loggers(log_level: int) -> None:
     if log_level <= logging.DEBUG:
         for noisy_logger in (
             "mcp.server.lowlevel.server",
@@ -188,36 +172,48 @@ async def main() -> None:
             "mcp.shared.session",
         ):
             logging.getLogger(noisy_logger).setLevel(logging.DEBUG)
+        logging.getLogger("mcp").setLevel(logging.DEBUG)
 
-    # Optional file logging when MCP_LOG_FILE is set
+
+def _maybe_enable_file_logging(log_level: int) -> None:
     log_file = os.getenv("MCP_LOG_FILE")
+    if not log_file and (os.getenv("MCP_DEBUG") == "1" or log_level <= logging.DEBUG):
+        try:
+            log_file = os.path.join(os.getcwd(), "mcp.log")
+        except Exception:
+            log_file = "mcp.log"
     if log_file:
         try:
             fh = logging.FileHandler(log_file, encoding="utf-8")
             fh.setLevel(log_level)
-            fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            fh.setFormatter(
+                logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+            )
             logging.getLogger().addHandler(fh)
             logger.info("File logging enabled: %s", log_file)
         except Exception as e:
             logger.warning("Failed to enable file logging at %s: %s", log_file, e)
 
-    logger.info("Starting ci-advisor-mcp (level=%s)", logging.getLevelName(log_level))
 
-    # stdio_server yields (read_stream, write_stream)
+def _configure_logging() -> int:
+    """Configure logging; return the effective log level."""
+    log_level = _get_log_level()
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+    _bump_debug_loggers(log_level)
+    _maybe_enable_file_logging(log_level)
+    return log_level
+
+
+async def main() -> None:
+    log_level = _configure_logging()
+    logger.info("Starting ci-advisor-mcp (level=%s)", logging.getLevelName(log_level))
     async with stdio_server() as (read_stream, write_stream):
         logger.info("Server running on stdio (awaiting client)")
-        # Provide a proper InitializationOptions object for this mcp package version
-        # Also request server-side logging to be visible to the client
-        init_opts = server.create_initialization_options(
-            notification_options=None,
-            experimental_capabilities={
-                "logging": {"level": os.getenv("MCP_LOG_LEVEL", "DEBUG").upper()}
-            },
-        )
-        try:
-            server.set_logging_level()
-        except Exception as e:
-            logger.debug("set_logging_level not supported: %s", e)
+        init_opts = server.create_initialization_options()
         await server.run(
             read_stream,
             write_stream,
@@ -228,5 +224,3 @@ async def main() -> None:
 
 if __name__ == "__main__":
     anyio.run(main)
-
-

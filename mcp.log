@@ -1,0 +1,12 @@
+2025-08-10 01:51:43,387 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 01:51:43,389 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 01:51:43,393 INFO ci-advisor-mcp: Server running on stdio (awaiting client)
+2025-08-10 01:52:50,767 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 01:52:50,768 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 01:52:50,771 INFO ci-advisor-mcp: Server running on stdio (awaiting client)
+2025-08-10 01:52:50,796 DEBUG mcp.server.lowlevel.server: Received message: root=InitializedNotification(method='notifications/initialized', params=None, jsonrpc='2.0')
+2025-08-10 01:52:50,799 DEBUG mcp.server.lowlevel.server: Received message: <mcp.shared.session.RequestResponder object at 0x000001F38497F9D0>
+2025-08-10 01:52:50,800 INFO mcp.server.lowlevel.server: Processing request of type ListToolsRequest
+2025-08-10 01:52:50,800 DEBUG mcp.server.lowlevel.server: Dispatching request of type ListToolsRequest
+2025-08-10 01:52:50,800 DEBUG ci-advisor-mcp: list_tools called
+2025-08-10 01:52:51,934 DEBUG asyncio: Close <ProactorEventLoop running=False closed=False debug=True>

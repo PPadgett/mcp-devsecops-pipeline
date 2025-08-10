@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 [CmdletBinding()]
 param(
-    [string]$WorkspacePath = (Resolve-Path .).Path,
+[string]$WorkspacePath = (Split-Path $PSScriptRoot -Parent),
     [string]$PythonCommand = 'python',
     [string]$ServerScript = 'mcp_server.py',
     [string]$LogLevel = 'DEBUG',
@@ -28,11 +28,17 @@ $cursorConfigPath = Join-Path $WorkspacePath 'cursor_mcp.json'
 $projectDir = Join-Path $WorkspacePath '.cursor'
 $projectConfigPath = Join-Path $projectDir 'mcp.json'
 
-# Ensure scripts directory is the working directory for relative paths
+# Ensure workspace is consistent regardless of caller CWD
 Push-Location $WorkspacePath
 try {
-    if (-not (Test-Path $ServerScript)) {
-        throw "Server script not found at: $(Join-Path $WorkspacePath $ServerScript)"
+    # Resolve server script path relative to workspace when not absolute
+    $serverScriptCandidate = if ([System.IO.Path]::IsPathRooted($ServerScript)) {
+        $ServerScript
+    } else {
+        Join-Path $WorkspacePath $ServerScript
+    }
+    if (-not (Test-Path $serverScriptCandidate)) {
+        throw "Server script not found at: $serverScriptCandidate"
     }
 
     # Validate python availability
@@ -52,12 +58,14 @@ try {
         PYTHONUNBUFFERED = '1'
         PYTHONIOENCODING = 'utf-8'
         PYTHONUTF8       = '1'
+        PYTHONASYNCIODEBUG = '1'
+        ANYIO_DEBUG        = '1'
         MCP_LOG_LEVEL    = $LogLevel
         MCP_DEBUG        = ($(if ($DebugLogging) { '1' } else { '0' }))
         MCP_LOG_FILE     = $LogFile
     }
 
-    $serverScriptPath = if ($Absolute) { (Resolve-Path (Join-Path $WorkspacePath $ServerScript)).Path } else { $ServerScript }
+    $serverScriptPath = if ($Absolute) { (Resolve-Path $serverScriptCandidate).Path } else { (Split-Path -Leaf $serverScriptCandidate) }
     $commandValue = if ($Absolute -and $pyExec) { $pyExec } else { $PythonCommand }
 
     $serverDef = [ordered]@{

@@ -1,0 +1,4 @@
+-P ubuntu-latest=ghcr.io/catthehacker/ubuntu:full-24.04
+
+# Only if you later test Windows jobs on a machine that supports Windows containers:
+# -P windows-latest=nanoserver-dotnet-pwsh

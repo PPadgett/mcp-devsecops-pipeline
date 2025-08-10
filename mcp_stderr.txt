@@ -1,0 +1,3 @@
+2025-08-10 01:51:43,387 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 01:51:43,389 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 01:51:43,393 INFO ci-advisor-mcp: Server running on stdio (awaiting client)

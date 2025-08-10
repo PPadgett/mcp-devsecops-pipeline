@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "ci-advisor-mcp": {
+      "command": "python",
+      "args": [
+        "mcp_server.py"
+      ],
+      "env": {
+        "PYTHONPATH": ".",
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+        "PYTHONASYNCIODEBUG": "1",
+        "ANYIO_DEBUG": "1",
+        "MCP_LOG_LEVEL": "DEBUG",
+        "MCP_DEBUG": "1",
+        "MCP_LOG_FILE": "C:\\LocalDevPipeline\\mcp-devsecops-pipeline\\mcp.log"
+      },
+      "cwd": "C:\\LocalDevPipeline\\mcp-devsecops-pipeline"
+    }
+  },
+  "experimental": {
+    "mcp": true
+  },
+  "cursor.experimental.mcp": true
+}
+

@@ -3,9 +3,15 @@
 # -----------------------------------------------------------------------------
 # HELP / HOW TO RUN
 # - GitHub: triggers on push, pull_request, or manual dispatch.
-# - Local with nektos/act (Windows + Nano Server for the PS job):
-#     act -P windows-latest=nanoserver-dotnet-pwsh -P ubuntu-latest=catthehacker/ubuntu:act-latest
-#   NOTE: ensure Docker is in **Windows containers** mode for the Windows job.
+# - Local with nektos/act:
+#     # Linux jobs (recommended image for act so tools like curl/apt are present):
+#     act -P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-latest
+#
+#     # Windows job (PowerShell) under act (needs Windows containers + Nano Server):
+#     # NOTE: Windows 11 Home cannot run Windows containers in Docker Desktop.
+#     #       Run Windows jobs on GitHub-hosted Windows runners or a self-hosted Windows Pro/Enterprise/Server box.
+#     act -P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-latest \
+#         -P windows-latest=nanoserver-dotnet-pwsh
 #
 # STRICT MODE (no skips):
 # - Every stage must run and pass. Missing files/tests/docs = failure.
@@ -40,17 +46,17 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# default shell; Windows jobs override to pwsh
+# default shell; Windows steps will explicitly set shell: pwsh
 defaults:
   run:
     shell: bash
 
 env:
   # ── Golden mode toggles ─────────────────────────────────────────────────────
-  CI_SOFT_FAIL: '0'                 # 0 = strict (default, fail-fast); 1 = soft-run (continue-on-error)
-  CI_FAIL_AT_END: '1'               # when CI_SOFT_FAIL=1, fail the job at a final “gate” step if any step failed (set '0' to never fail)
+  CI_SOFT_FAIL: '0'                 # 0 = strict (default, fail-fast); 1 = soft-run (continue all jobs/steps)
+  CI_FAIL_AT_END: '1'               # when CI_SOFT_FAIL=1, fail at the end if any job failed
   FAIL_ON_WARNINGS: '1'             # treat warnings/deprecations as failures by default
-  WARN_REGEX: '(?i)\b(warn(ing)?|deprecat(ed|ion)?)\b'  # grep pattern used by steps for warning detection
+  WARN_REGEX: '(?i)\b(warn(ing)?|deprecat(ed|ion)?)\b'  # grep/regex pattern used to detect warnings text
   NO_COLOR: '1'                     # reduce ANSI noise where tools honor NO_COLOR
   TZ: 'UTC'                         # stable timestamps in logs
 
@@ -65,7 +71,6 @@ env:
   PYTEST_ADDOPTS: '-W error'        # pytest warnings → errors
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
   PYTHONDONTWRITEBYTECODE: '1'
-  PYTHONUTF8: '1'
 
   # pytest-cov config
   PY_COV_TARGETS: 'mcp_server'      # space-separated modules/packages for --cov
@@ -138,12 +143,9 @@ env:
   # ── Anti-suppression / config-tampering controls ────────────────────────────
   SUPPRESSION_ENFORCE: '1'                 # 1 = fail stage/step if suppression is detected; 0 = allow
   SUPPRESSION_MAX_ALLOWED: '0'             # number of suppressions allowed before failing (0 = none)
-
-  # If you want a single global override for all detection (configs + inline), use this:
-  CI_ALLOW_SUPPRESSIONS: '0'               # 0 = disallow (default); 1 = allow suppressions across the board
+  CI_ALLOW_SUPPRESSIONS: '0'               # 0 = disallow (default); 1 = allow suppressions globally
 
   # File globs considered “suppression configs”. Steps will fail if any are found AND suppressions are disallowed.
-  # (Tune this list to your org; these are common places teams relax rules.)
   SUPPRESSION_CONFIG_GLOBS: >-
     .flake8
     .ruff.toml
@@ -167,15 +169,13 @@ env:
     .psrule/**
     .editorconfig
 
-  # Lines/keys INSIDE the above files that typically weaken gates (we’ll grep for these).
-  # Keep this strict by default; comment out keys you decide are acceptable.
+  # Lines/keys inside the above files that typically weaken gates (grep for these)
   SUPPRESSION_CFG_LINE_REGEX: >-
     (?i)\b(ignore|extend-ignore|per-file-ignores|skip|exclude|omit|filterwarnings\s*=\s*ignore|
     addopts\s*=\s*.*-W\s*ignore|disable|suppress|skips\s*:|exclude_paths|exclude_rules|
     ignore-?vulnerab|ignore-?cve|ignore-?severity|ignore-?unfixed)
 
-  # Inline suppression tokens to scan for in source files (Python, PowerShell, Markdown, etc.).
-  # These are the usual “turn off rule here” markers.
+  # Inline suppression tokens to scan for in source files (Python, PowerShell, Markdown, etc.)
   SUPPRESSION_INLINE_REGEX: >-
     (?i)(#\s*noqa\b|#\s*nosec\b|#\s*pylint:\s*disable|pragma:\s*no\s*cover|
     warnings\.filterwarnings\(\s*["']ignore|filterwarnings\s*=\s*ignore|
@@ -197,7 +197,7 @@ env:
 
   # Where to write a quick report (steps can cat/annotate this on failure).
   SUPPRESSION_REPORT: 'suppression-report.txt'
-  
+
 
 jobs:
   # ────────────────────────────────────────────────────────────────────────────
@@ -212,18 +212,161 @@ jobs:
       - name: Run Gitleaks (act-compatible)
         if: ${{ env.ACT == 'true' }}
         run: |
-          set -e
-          if ! command -v curl >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y curl; fi
-          if ! command -v tar >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y tar; fi
+          set -euo pipefail
+          # Ensure required tools exist inside act's base image (node:buster often lacks them)
+          if ! command -v curl >/dev/null 2>&1; then
+            if command -v apt-get >/dev/null 2>&1; then
+              apt-get update -y
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates tar
+            elif command -v apk >/dev/null 2>&1; then
+              apk add --no-cache curl tar ca-certificates
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y curl tar ca-certificates
+            else
+              echo "::error::No package manager found to install curl/tar."
+              exit 1
+            fi
+          fi
+
           GL_VERSION=8.18.4
-          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz"
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks detect --source . --redact --no-git
+          ./gitleaks detect --source . --redact --no-git 2>&1 | tee gitleaks.log
+
+          # Optional: fail on warnings/deprecations if your global knob is on
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" gitleaks.log; then
+            echo "::error::Gitleaks output contains warnings/deprecations"
+            exit 1
+          fi
+
       - name: Run Gitleaks (GitHub Action)
         if: ${{ env.ACT != 'true' }}
         uses: gitleaks/gitleaks-action@v2
         with:
-          args: detect --source . --redact
+          args: ${{ env.GITLEAKS_ARGS }}
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 0.5) POLICY GUARD — detect suppression configs/tokens (fail if found)
+  # ────────────────────────────────────────────────────────────────────────────
+  policy_guard:
+    name: Anti-suppression Policy Gate (no ignores allowed)
+    runs-on: ubuntu-latest
+    needs: [secrets]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Scan for files/configs and inline tokens that weaken quality/security gates.
+      # Fails if findings > SUPPRESSION_MAX_ALLOWED and suppressions are disallowed.
+      - name: Scan for suppression configs & inline tokens
+        if: ${{ env.CI_ALLOW_SUPPRESSIONS != '1' && env.SUPPRESSION_ENFORCE == '1' }}
+        run: |
+          set -euo pipefail
+          : > "${SUPPRESSION_REPORT}"
+          found=0
+
+          echo ">>> scanning for suppression config files..." | tee -a "${SUPPRESSION_REPORT}"
+          while IFS= read -r pattern; do
+            [ -z "$pattern" ] && continue
+            matches=$(compgen -G "$pattern" || true)
+            if [ -n "$matches" ]; then
+              echo "$matches" | tee -a "${SUPPRESSION_REPORT}"
+            fi
+          done <<< "${SUPPRESSION_CONFIG_GLOBS}"
+
+          echo ">>> scanning inside suppression configs for weakening keys..." | tee -a "${SUPPRESSION_REPORT}"
+          while IFS= read -r pattern; do
+            [ -z "$pattern" ] && continue
+            for f in $(compgen -G "$pattern" || true); do
+              if [ -f "$f" ] && grep -En -I -E "${SUPPRESSION_CFG_LINE_REGEX}" "$f" >/dev/null; then
+                echo "[cfg] $f" | tee -a "${SUPPRESSION_REPORT}"
+                grep -En -I -E "${SUPPRESSION_CFG_LINE_REGEX}" "$f" | sed 's/^/  > /' | tee -a "${SUPPRESSION_REPORT}"
+                found=$((found+1))
+              fi
+            done
+          done <<< "${SUPPRESSION_CONFIG_GLOBS}"
+
+          echo ">>> scanning source for inline suppression markers..." | tee -a "${SUPPRESSION_REPORT}"
+          files=$(git ls-files | grep -E '\.(py|ps1|psm1|psd1|md|ya?ml|toml|cfg|ini)$' || true)
+          if [ -n "$files" ]; then
+            matches=$(echo "$files" | xargs -r grep -RInEI "${SUPPRESSION_INLINE_REGEX}" || true)
+            if [ -n "$matches" ]; then
+              echo "$matches" | sed 's/^/[inline] /' | tee -a "${SUPPRESSION_REPORT}"
+              count=$(echo "$matches" | wc -l)
+              found=$((found+count))
+            fi
+          fi
+
+          echo ">>> suppression count: ${found} (allowed: ${SUPPRESSION_MAX_ALLOWED})" | tee -a "${SUPPRESSION_REPORT}"
+
+          # Export for downstream steps (summary & conditional messaging)
+          {
+            echo "SUPPRESSIONS_FOUND=${found}"
+            if [ "${found}" -gt "${SUPPRESSION_MAX_ALLOWED}" ]; then
+              echo "SUPPRESSIONS_BLOCKED=1"
+            else
+              echo "SUPPRESSIONS_BLOCKED=0"
+            fi
+          } >> "$GITHUB_ENV"
+
+          # Exit non-zero if the count exceeds allowed budget.
+          if [ "${found}" -gt "${SUPPRESSION_MAX_ALLOWED}" ]; then
+            echo "::error title=Anti-suppression policy gate::Detected ${found} suppression markers/config entries; policy forbids suppressing quality/security rules in CI. See Step Summary for details & fixes."
+            exit 1
+          fi
+
+      - name: Explain findings & remediation (friendly summary)
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+
+          # Inputs from the scan step (fall back safely if missing)
+          report="${SUPPRESSION_REPORT:-suppression-report.txt}"
+          found="${SUPPRESSIONS_FOUND:-0}"
+          blocked="${SUPPRESSIONS_BLOCKED:-0}"
+          : "${CI_ALLOW_SUPPRESSIONS:=0}"
+          : "${SUPPRESSION_ENFORCE:=1}"
+          : "${SUPPRESSION_MAX_ALLOWED:=0}"
+
+          if [ "$blocked" = "1" ]; then
+            {
+              printf '%s\n' '### ❌ Anti-suppression policy gate blocked the run'
+              printf '%s\n' ''
+              printf '%s\n' '**Why this failed**'
+              printf '%s\n' '- The scan found suppression markers/configuration that *weaken* quality/security gates (e.g., ignoring lint rules, skipping tests, excluding files from coverage).'
+              printf '%s\n' '- Org policy forbids suppressions in CI by default:'
+              printf '%s\n' "  - \`CI_ALLOW_SUPPRESSIONS=${CI_ALLOW_SUPPRESSIONS}\` (0 = disallow; 1 = allow)"
+              printf '%s\n' "  - \`SUPPRESSION_ENFORCE=${SUPPRESSION_ENFORCE}\` (1 = enforce policy)"
+              printf '%s\n' "  - \`SUPPRESSION_MAX_ALLOWED=${SUPPRESSION_MAX_ALLOWED}\` (budget; 0 = none)"
+              printf '%s\n' ''
+              printf '%s\n' '**What was detected (first 50 lines)**'
+              printf '%s\n' '```'
+              if [ -f "$report" ]; then head -n 50 "$report"; else printf '%s\n' '(no report available)'; fi
+              printf '%s\n' '```'
+              printf '%s\n' ''
+              printf '%s\n' '**Examples of disallowed patterns**'
+              printf '%s\n' '- Inline tokens: `# noqa`, `# nosec`, `# pylint: disable=...`, `pragma: no cover`, Pester `-Skip`, `<!-- markdownlint-disable -->`'
+              printf '%s\n' '- Config keys that hide issues: `ignore`, `extend-ignore`, `per-file-ignores`, `exclude`, `omit`, `disable`, `filterwarnings = ignore`, `ignore-unfixed`'
+              printf '%s\n' ''
+              printf '%s\n' '**How to fix (preferred)**'
+              printf '%s\n' '1. Remove the inline suppression tokens from source files.'
+              printf '%s\n' '2. Tighten or remove the weakening keys from lint/test/scan configs.'
+              printf '%s\n' '3. If a suppression is truly justified, document it in code review with a ticket link and scope it narrowly.'
+              printf '%s\n' ''
+              printf '%s\n' '**Temporary overrides (not recommended)**'
+              printf '%s\n' '- Raise the budget: set `SUPPRESSION_MAX_ALLOWED` > 0.'
+              printf '%s\n' '- Allow suppressions globally: set `CI_ALLOW_SUPPRESSIONS=1` (audited exception only).'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              printf '%s\n' '### ✅ Anti-suppression policy gate passed'
+              printf '%s\n' ''
+              printf '%s\n' "- No suppression markers/config entries were detected (found=${found}, allowed=${SUPPRESSION_MAX_ALLOWED})."
+              printf '%s\n' '- Teams must not disable rules, exclude files from coverage, or skip tests in CI.'
+              printf '%s\n' '- If you believe a suppression is justified, propose a narrowly scoped exception in code review.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+  
 
   # ────────────────────────────────────────────────────────────────────────────
   # 1) SECURITY — dependency pinning + SAST/SCA (Python/MCP)
@@ -231,7 +374,7 @@ jobs:
   security:
     name: Security Pins & SAST/SCA
     runs-on: ubuntu-latest
-    needs: [secrets]
+    needs: [policy_guard]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -239,6 +382,7 @@ jobs:
       # Strict pinning: every non-empty, non-commented line must be ==<version>
       - name: Verify dependency pins (requirements.txt)
         run: |
+          set -euo pipefail
           test -f requirements.txt || (echo "::error::requirements.txt missing"; exit 1)
           awk 'BEGIN{e=0} /^[[:space:]]*#/ {next} /^[[:space:]]*$/ {next} !/==[0-9]/ {print "::error::Unpinned dep: "$0; e=1} END{exit e}' requirements.txt
 
@@ -247,19 +391,32 @@ jobs:
 
       - name: Install security tools
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install bandit safety pip-audit
 
-      - name: Bandit (SAST) on MCP
-        run: bandit -q -r mcp_server.py
+      - name: Bandit (SAST) on MCP — fail on warnings/deprecations
+        run: |
+          set -euo pipefail
+          bandit ${{ env.BANDIT_ARGS }} 2>&1 | tee bandit.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" bandit.log; then
+            echo "::error::Bandit output contains warnings/deprecations"; exit 1; fi
 
-      - name: Safety (SCA) on requirements
+      - name: Safety (SCA) on requirements — strict (v3+ scan)
         if: ${{ env.ACT != 'true' }}
-        run: safety scan -r requirements.txt
+        run: |
+          set -euo pipefail
+          safety ${{ env.SAFETY_MODE }} -r requirements.txt ${{ env.SAFETY_ARGS }} 2>&1 | tee safety.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" safety.log; then
+            echo "::error::Safety output contains warnings/deprecations"; exit 1; fi
 
-      - name: pip-audit (environment)
+      - name: pip-audit (environment) — strict
         if: ${{ env.ACT != 'true' }}
-        run: pip-audit
+        run: |
+          set -euo pipefail
+          pip-audit ${{ env.PIP_AUDIT_ARGS }} 2>&1 | tee pip-audit.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" pip-audit.log; then
+            echo "::error::pip-audit output contains warnings/deprecations"; exit 1; fi
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2) PYTHON — lint, format, type, generate docs-as-code (Markdown), then coverage
@@ -273,14 +430,15 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }  # full history helps some tools
 
-      - name: Lower coverage bar under ACT for faster local iter
+      # Lower coverage bar under ACT for faster local iteration (optional)
+      - name: Lower coverage bar under ACT
         if: ${{ env.ACT == 'true' }}
         run: echo "COV_MIN=75" >> $GITHUB_ENV
 
       # cache pip downloads to speed up repeated runs
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/pip
+          path: ${{ env.PIP_CACHE_DIR }}
           key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
           restore-keys: pip-${{ runner.os }}-
 
@@ -289,22 +447,18 @@ jobs:
 
       - name: Install deps & tooling
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install flake8 bandit safety pytest pytest-cov mypy ruff black pdoc
 
-      - name: MCP server import smoke
-        run: |
-          python -c "import mcp_server; print('mcp_server import ok')"
-          # Optional stdio-run smoke under act; don't hang: run for 1s and kill
-          timeout 1s python mcp_server.py || true
-
       - name: Assert tests exist
-        run: test -d tests && ls tests | grep -E '.py$|.ini|.cfg' >/dev/null
+        run: set -euo pipefail; test -d tests && ls tests | grep -E '.py$|.ini|.cfg' >/dev/null
 
       - name: Fast Python syntax check (AST)
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          python - <<'PY'
           import os, ast, sys
           EXCLUDE={'.git','.github','.venv','venv','__pycache__','.pytest_cache','htmlcov','node_modules','docs/python'}
           errs=[]
@@ -320,56 +474,80 @@ jobs:
           print('Python syntax OK')
           PY
 
-      - name: Format check (black)
-        run: black --check .
-
-      - name: Lint (ruff + flake8)
+      - name: Format check (black) — fail on warnings
         run: |
-          ruff check .
-          flake8 mcp_server.py tests/ --count --max-complexity=10 --max-line-length=127 --statistics
+          set -euo pipefail
+          black --check . 2>&1 | tee black.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" black.log; then
+            echo "::error::Black output contains warnings/deprecations"; exit 1; fi
 
-      - name: Type check (mypy)
-        run: mypy mcp_server.py
+      - name: Lint (ruff + flake8) — fail on warnings
+        run: |
+          set -euo pipefail
+          ruff check . 2>&1 | tee ruff.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" ruff.log; then
+            echo "::error::Ruff output contains warnings/deprecations"; exit 1; fi
+          flake8 mcp_server.py tests/ --count --max-complexity=10 --max-line-length=127 --statistics 2>&1 | tee flake8.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" flake8.log; then
+            echo "::error::Flake8 output contains warnings/deprecations"; exit 1; fi
+
+      - name: Type check (mypy) — fail on warnings text
+        run: |
+          set -euo pipefail
+          mypy mcp_server.py 2>&1 | tee mypy.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" mypy.log; then
+            echo "::error::mypy output contains warnings/deprecations"; exit 1; fi
 
       # ----- DOCS-AS-CODE (Python) — generate Markdown from code before coverage -----
-      - name: Generate Python docs (pdoc → HTML)
+      - name: Generate Python docs (pdoc → ${{ env.PDOC_FORMAT }})
         run: |
-          mkdir -p docs/python
-          # Add more roots if you have multiple packages/modules:
-          PYTHONPATH=. pdoc -o docs/python mcp_server
-          find docs/python -name '*.html' | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
+          set -euo pipefail
+          mkdir -p "${PDOC_OUTDIR}"
+          PYTHONPATH=. pdoc --output-format "${PDOC_FORMAT}" --output-dir "${PDOC_OUTDIR}" ${PDOC_MODULES} 2>&1 | tee pdoc.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" pdoc.log; then
+            echo "::error::pdoc output contains warnings/deprecations"; exit 1; fi
+          find "${PDOC_OUTDIR}" -type f \( -name '*.md' -o -name '*.html' \) | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
 
       # coverage must be the last step in this language job (as requested)
       - name: Tests (pytest + coverage gate)
         run: |
-          python -m pytest -c tests/pytest.ini -v --cov=mcp_server --cov-report=term-missing --cov-fail-under=$COV_MIN
+          set -euo pipefail
+          python -m pytest -c tests/pytest.ini -v --cov="${PY_COV_TARGETS}" --cov-report="${PY_COV_REPORT}" --cov-fail-under="${COV_MIN}" 2>&1 | tee pytest.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" pytest.log; then
+            echo "::error::pytest emitted warnings/deprecations"; exit 1; fi
 
   # ────────────────────────────────────────────────────────────────────────────
   # 3) POWERSHELL — lint, security rules, generate docs-as-code (Markdown), then coverage
   # ────────────────────────────────────────────────────────────────────────────
   powershell:
-    # Under nektos/act, map windows-latest → nanoserver-dotnet-pwsh (help header above)
+    # Under nektos/act, map windows-latest → nanoserver-dotnet-pwsh (see help above)
     name: PowerShell Lint, Security Rules, Docs-as-Code, Coverage
     runs-on: windows-latest
     needs: [security]
     timeout-minutes: 25
-    defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
 
-      # cache commonly used modules to speed up CI
+      # cache commonly used modules to speed up CI (host/runner agnostic)
+      - name: Compute PS module cache path
+        shell: pwsh
+        run: |
+          "PS_MODULES_PATH=$env:USERPROFILE\${{ env.PS_MODULES_PATH }}" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - uses: actions/cache@v4
         with:
-          path: C:\Users\runneradmin\Documents\PowerShell\Modules
+          path: ${{ env.PS_MODULES_PATH }}
           key: psmodules-${{ runner.os }}-${{ hashFiles('**/*.psd1') }}
           restore-keys: psmodules-${{ runner.os }}-
 
       - name: Prep NuGet + PSGallery
+        shell: pwsh
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser
 
       - name: Install analyzers & rules (PSScriptAnalyzer, Pester, PSRule, PlatyPS)
+        shell: pwsh
         run: |
           Install-Module PowerShellGet -RequiredVersion 2.2.5 -Force -Scope CurrentUser
           Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
@@ -378,16 +556,21 @@ jobs:
           Install-Module PSRule.Rules.Security -Scope CurrentUser -Force
           Install-Module PlatyPS -Scope CurrentUser -Force   # for Markdown help
 
-      - name: Enforce strict mode defaults
+      - name: Apply strict PS preferences (warnings are fatal)
+        shell: pwsh
         run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version $env:PS_STRICT_MODE
+          $ErrorActionPreference = $env:PS_ERROR_ACTION_PREFERENCE
+          $WarningPreference    = $env:PS_WARNING_PREFERENCE
+          $PSStyle.OutputRendering = 'PlainText'
 
       - name: Assert PS tests exist (*.Tests.ps1)
+        shell: pwsh
         run: |
           if (-not (Get-ChildItem -Recurse -Filter *.Tests.ps1)) { throw "No PowerShell tests found (*.Tests.ps1)"; }
 
       - name: Syntax check (PSParser)
+        shell: pwsh
         run: |
           $failed = $false
           Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
@@ -397,16 +580,27 @@ jobs:
           }
           if ($failed) { throw "PowerShell syntax check failed." }
 
-      - name: Lint (PSScriptAnalyzer)
-        run: Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning -ReportSummary
+      # Treat ANY analyzer issue as fatal (Information, Warning, Error)
+      - name: Lint (PSScriptAnalyzer) — fail on Information/Warning/Error
+        shell: pwsh
+        run: |
+          $issues = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Information,Warning,Error
+          if ($issues -and $issues.Count -gt 0) {
+            $issues | Format-Table RuleName,Severity,ScriptName,Line,Message -AutoSize
+            throw "PSScriptAnalyzer reported $($issues.Count) issue(s)"
+          }
 
-      - name: Security rules (PSRule)
-        run: Invoke-PSRule -InputPath . -Outcome Fail,Error,Warn
+      - name: Security rules (PSRule) — warn treated as fail
+        shell: pwsh
+        run: |
+          Invoke-PSRule -InputPath . -Outcome $env:PSRULE_OUTCOMES
+          if ($LASTEXITCODE -ne 0) { throw "PSRule reported Fail/Error/Warn outcomes" }
 
       # ----- DOCS-AS-CODE (PowerShell) — generate Markdown from modules/scripts before coverage -----
       - name: Generate PowerShell docs (PlatyPS → Markdown)
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path docs\powershell | Out-Null
+          New-Item -ItemType Directory -Force -Path $env:PLATYPS_OUTDIR | Out-Null
 
           # Prefer modules (*.psd1). Generate per-module help if present.
           $modules = Get-ChildItem -Recurse -Filter *.psd1
@@ -415,7 +609,7 @@ jobs:
               $modPath = $m.FullName
               $modName = (Split-Path $modPath -LeafBase)
               Import-Module $modPath -Force
-              $out = Join-Path docs\powershell $modName
+              $out = Join-Path $env:PLATYPS_OUTDIR $modName
               New-Item -ItemType Directory -Force -Path $out | Out-Null
               New-MarkdownHelp -Module $modName -OutputFolder $out -Force
             }
@@ -425,16 +619,17 @@ jobs:
             foreach ($s in $scripts) { . $s.FullName }
             $cmds = Get-Command -CommandType Function | Select-Object -ExpandProperty Name -Unique
             if (-not $cmds) { throw "No PowerShell commands found to document (ensure functions with comment-based help are defined)"; }
-            New-MarkdownHelp -Command $cmds -OutputFolder docs\powershell\scripts -Force
+            New-MarkdownHelp -Command $cmds -OutputFolder (Join-Path $env:PLATYPS_OUTDIR 'scripts') -Force
           }
 
           # Fail if nothing produced
-          if (-not (Get-ChildItem -Recurse -Path docs\powershell -Filter *.md)) {
+          if (-not (Get-ChildItem -Recurse -Path $env:PLATYPS_OUTDIR -Filter *.md)) {
             throw "No PowerShell docs were generated"
           }
 
       # coverage must be the last step in this language job (as requested)
       - name: Pester coverage (enforce PS_COV_MIN)
+        shell: pwsh
         run: |
           $cfg = New-PesterConfiguration
           $cfg.Run.Path = '.'
@@ -442,12 +637,12 @@ jobs:
           $cfg.Run.Throw = $true
           $cfg.Run.PassThru = $true
           $cfg.CodeCoverage.Enabled = $true
-          $cfg.CodeCoverage.Path = @('.')            # include all scripts/modules
-          $cfg.CodeCoverage.OutputFormat = 'JaCoCo'
-          $cfg.CodeCoverage.OutputPath = 'coverage.xml'
+          $cfg.CodeCoverage.Path = @('.')                      # include all scripts/modules
+          $cfg.CodeCoverage.OutputFormat = $env:PS_COV_OUTPUT_FORMAT
+          $cfg.CodeCoverage.OutputPath = $env:PS_COV_OUTPUT
           $res = Invoke-Pester -Configuration $cfg
-          if (-not (Test-Path coverage.xml)) { throw "coverage.xml missing" }
-          [xml]$doc = Get-Content coverage.xml
+          if (-not (Test-Path $env:PS_COV_OUTPUT)) { throw "coverage.xml missing" }
+          [xml]$doc = Get-Content $env:PS_COV_OUTPUT
           $counters = $doc.GetElementsByTagName('counter') | Where-Object { $_.type -eq 'LINE' }
           if (-not $counters) { throw "No LINE counters found in coverage.xml" }
           $missed = 0; $covered = 0
@@ -468,20 +663,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Assert compose file exists
-        run: test -f infra/test-compose.yml
+        run: test -f "${COMPOSE_FILE}"
       - name: Start dependencies (compose)
-        run: docker compose -f infra/test-compose.yml up -d
+        run: docker compose -f "${COMPOSE_FILE}" up -d
       - name: Assert Python integration tests exist
-        run: test -f tests/integration/api_smoke.py
+        run: test -f "${PY_INTEGRATION_TEST}"
       - name: Python API smoke
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip requests
-          python tests/integration/api_smoke.py
+          python "${PY_INTEGRATION_TEST}" 2>&1 | tee int_py.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" int_py.log; then
+            echo "::error::Integration (Python) emitted warnings/deprecations"; exit 1; fi
       - name: Assert PS integration tests exist
-        run: test -f tests/integration/Invoke-ApiSmoke.ps1
+        run: test -f "${PS_INTEGRATION_TEST}"
       - name: PowerShell API smoke
         shell: pwsh
-        run: ./tests/integration/Invoke-ApiSmoke.ps1
+        run: |
+          $ErrorActionPreference = 'Stop'; $WarningPreference = 'Stop'
+          & "${{ env.PS_INTEGRATION_TEST }}"
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5) BDD — Python (pytest-bdd) and PowerShell (Pester Given/When/Then)
@@ -498,26 +698,34 @@ jobs:
       - name: Install pytest-bdd
         run: pip install pytest pytest-bdd
       - name: Assert BDD features exist
-        run: test -d tests/bdd && ls tests/bdd/*.feature >/dev/null
+        run: test -d "${PY_BDD_DIR}" && ls "${PY_BDD_DIR}"/*.feature >/dev/null
       - name: Run feature specs
-        run: pytest -q tests/bdd
+        run: |
+          set -euo pipefail
+          pytest -q "${PY_BDD_DIR}" 2>&1 | tee bdd_py.log
+          if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" bdd_py.log; then
+            echo "::error::BDD (Python) emitted warnings/deprecations"; exit 1; fi
 
   bdd_powershell:
     name: BDD (PowerShell with Pester)
     runs-on: windows-latest
     needs: [powershell]
     timeout-minutes: 15
-    defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
       - name: Ensure Pester is installed
+        shell: pwsh
         run: Install-Module Pester -Scope CurrentUser -Force
       - name: Assert PS BDD specs exist
+        shell: pwsh
         run: |
-          if (-not (Test-Path tests\bdd)) { throw "tests\\bdd missing" }
-          if (-not (Get-ChildItem tests\bdd -Filter *.ps1)) { throw "No PS BDD spec scripts in tests\\bdd" }
-      - name: Run Given-When-Then specs
-        run: Invoke-Pester -CI -Script tests\bdd
+          if (-not (Test-Path $env:PS_BDD_DIR)) { throw "tests\\bdd missing" }
+          if (-not (Get-ChildItem $env:PS_BDD_DIR -Filter *.ps1)) { throw "No PS BDD spec scripts in tests\\bdd" }
+      - name: Run Given-When-Then specs (warnings fatal)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $WarningPreference = 'Stop'
+          Invoke-Pester -CI -Script $env:PS_BDD_DIR
 
   # ────────────────────────────────────────────────────────────────────────────
   # 6) PERFORMANCE — Python microbenchmarks w/ baseline artifact
@@ -533,6 +741,7 @@ jobs:
         with: { python-version: '3.11' }
       - name: Install benchmark deps
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install pytest pytest-benchmark
           python - <<'PY'
@@ -541,15 +750,16 @@ jobs:
           PY
       - name: Run microbenchmarks (regression guard)
         run: |
+          set -euo pipefail
           mkdir -p .bench
           BASELINE_OPT=""
-          if [ -f .bench/last.json ]; then BASELINE_OPT="--benchmark-compare --benchmark-compare-fail=${PY_BENCH_MAX_SLOWDOWN}"; fi
-          pytest -q tests/benchmarks -k "not slow" --benchmark-json=.bench/current.json $BASELINE_OPT
+          if [ -f "${PY_BENCH_BASELINE}" ]; then BASELINE_OPT="--benchmark-compare --benchmark-compare-fail=${PY_BENCH_MAX_SLOWDOWN}"; fi
+          pytest -q tests/benchmarks -k "not slow" --benchmark-json="${PY_BENCH_OUTPUT}" $BASELINE_OPT
       - name: Upload bench baseline
         uses: actions/upload-artifact@v4
         with:
           name: py-bench
-          path: .bench/current.json
+          path: ${{ env.PY_BENCH_OUTPUT }}
 
   # ────────────────────────────────────────────────────────────────────────────
   # 7) PERFORMANCE — PowerShell execution SLA across scripts
@@ -559,14 +769,16 @@ jobs:
     runs-on: windows-latest
     needs: [powershell]
     timeout-minutes: 15
-    defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
       - name: Assert PS scripts exist
+        shell: pwsh
         run: |
           if (-not (Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' })) { throw "No PS scripts to time"; }
-      - name: Time critical scripts
+      - name: Time critical scripts (SLA)
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'; $WarningPreference = 'Stop'
           $Budget = [int]$env:PS_MAX_MS
           $Targets = @(Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' })
           $violations = @()
@@ -597,19 +809,15 @@ jobs:
         run: markdownlint "**/*.md" --ignore "node_modules/**"
       - name: Style (prose clarity)
         run: npx --yes write-good **/*.md
-      - name: Link check (lychee)
-        # Pin major; pin to a commit SHA for maximum supply-chain control.
+      - name: Link check (lychee) — strict (uses env args)
         uses: lycheeverse/lychee-action@v2
         with:
-          args: >-
-            --verbose --no-progress --accept 200,206,429
-            --exclude-mail
-            "**/*.md"
+          args: ${{ env.LYCHEE_ARGS_STRICT }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 9) SUPPLY CHAIN — SBOM (CycloneDX) + Trivy repo scan (CRITICAL/HIGH = fail)
+  # 9) SUPPLY CHAIN — SBOM (CycloneDX) + Trivy repo scan (ANY severity = fail)
   # ────────────────────────────────────────────────────────────────────────────
   supplychain:
     name: SBOM & Vulnerability Scan
@@ -618,19 +826,28 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
+      # SBOM generation (CycloneDX) — produces ${SBOM_OUTPUT}
       - name: SBOM (CycloneDX for Python)
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip pipx
           pipx install cyclonedx-bom
-          cyclonedx-bom -o sbom.json
-      - name: Scan workspace (Trivy)
-        # Pin to a stable version/commit internally; using "v0" major is functional.
-        uses: aquasecurity/trivy-action@v0
-        with:
-          scan-type: 'fs'
-          format: 'table'
-          exit-code: '1'
-          severity: 'CRITICAL,HIGH'
+          cyclonedx-bom -o "${SBOM_OUTPUT}"
+
+      # Trivy via Docker (universal — works in GitHub and under act; avoids action tag resolution)
+      - name: Scan workspace (Trivy via Docker — universal)
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/repo" \
+            -v "$HOME/.cache/trivy:/root/.cache/" \
+            aquasec/trivy:0.65.0 \
+              fs /repo \
+              --no-progress \
+              --severity "${TRIVY_SEVERITY}" \
+              --exit-code "${TRIVY_EXIT_CODE}" \
+              $( [ "${TRIVY_IGNORE_UNFIXED}" = "true" ] && echo "--ignore-unfixed" )
 
   # ────────────────────────────────────────────────────────────────────────────
   # 10) DAST — ZAP baseline scan (must have MCP_BASE_URL)
@@ -645,8 +862,54 @@ jobs:
         run: |
           test -n "${MCP_BASE_URL}" || (echo "::error::MCP_BASE_URL must be set for DAST"; exit 1)
       - name: ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.12.0
+        uses: zaproxy/action-baseline@v0.14.0
         with:
           target: ${{ env.MCP_BASE_URL }}
-          rules_file_name: '.zap/rules.tsv'
-          cmd_options: '-a'  # aggressive passive scan
+          rules_file_name: ${{ env.ZAP_RULES_FILE }}
+          cmd_options: ${{ env.ZAP_ARGS }}
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # FINAL GATE — when soft mode is ON, run everything, then decide pass/fail
+  # ────────────────────────────────────────────────────────────────────────────
+  final_gate:
+    name: Final Gate (soft-run aggregator)
+    runs-on: ubuntu-latest
+    needs:
+      - secrets
+      - policy_guard
+      - security
+      - python
+      - powershell
+      - integration
+      - bdd_python
+      - bdd_powershell
+      - perf_python
+      - perf_powershell
+      - docs
+      - supplychain
+      - dast
+    if: ${{ always() }}  # always run to summarize outcomes
+    steps:
+      - name: Summarize upstream job results
+        run: |
+          echo "secrets=${{ needs.secrets.result }}"            | tee results.txt
+          echo "policy_guard=${{ needs.policy_guard.result }}"  | tee -a results.txt
+          echo "security=${{ needs.security.result }}"          | tee -a results.txt
+          echo "python=${{ needs.python.result }}"              | tee -a results.txt
+          echo "powershell=${{ needs.powershell.result }}"      | tee -a results.txt
+          echo "integration=${{ needs.integration.result }}"    | tee -a results.txt
+          echo "bdd_python=${{ needs.bdd_python.result }}"      | tee -a results.txt
+          echo "bdd_powershell=${{ needs.bdd_powershell.result }}" | tee -a results.txt
+          echo "perf_python=${{ needs.perf_python.result }}"    | tee -a results.txt
+          echo "perf_powershell=${{ needs.perf_powershell.result }}" | tee -a results.txt
+          echo "docs=${{ needs.docs.result }}"                  | tee -a results.txt
+          echo "supplychain=${{ needs.supplychain.result }}"    | tee -a results.txt
+          echo "dast=${{ needs.dast.result }}"                  | tee -a results.txt
+          echo "----"                                           | tee -a results.txt
+          cat results.txt
+
+      - name: Fail-at-end if any job failed (honors golden toggles)
+        if: ${{ env.CI_SOFT_FAIL == '1' && env.CI_FAIL_AT_END == '1' && (needs.secrets.result == 'failure' || needs.policy_guard.result == 'failure' || needs.security.result == 'failure' || needs.python.result == 'failure' || needs.powershell.result == 'failure' || needs.integration.result == 'failure' || needs.bdd_python.result == 'failure' || needs.bdd_powershell.result == 'failure' || needs.perf_python.result == 'failure' || needs.perf_powershell.result == 'failure' || needs.docs.result == 'failure' || needs.supplychain.result == 'failure' || needs.dast.result == 'failure') }}
+        run: |
+          echo "::error::At least one job failed under soft mode; failing at end per CI_FAIL_AT_END=1"
+          exit 1
