@@ -12,7 +12,7 @@ proper validation, testing, and documentation for any content they create.
 import asyncio
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
 # MCP imports
@@ -1241,7 +1241,7 @@ class UniversalCompletenessKnowledgeBase:
         # Calculate score based on implemented requirements
         total_requirements = len(requirements["requirements"])
         implemented_count = 0
-        missing_components = []
+        missing_components: List[str] = []
 
         for req in requirements["requirements"]:
             req_name_lower = req["name"].lower()
@@ -1253,10 +1253,10 @@ class UniversalCompletenessKnowledgeBase:
             else:
                 missing_components.append(req["name"])
 
-        score = (
+        score: float = (
             (implemented_count / total_requirements) * 100
             if total_requirements > 0
-            else 0
+            else 0.0
         )
         is_complete = score >= 80  # 80% threshold for completeness
 
@@ -1283,7 +1283,7 @@ class UniversalCompletenessKnowledgeBase:
         return principles
 
     def get_testing_strategy(
-        self, content_type: str, specific_type: str = None
+        self, content_type: str, specific_type: Optional[str] = None
     ) -> Dict[str, Any]:
         """Get testing strategy recommendations for a content type."""
         strategy_type = "test_pyramid"
@@ -1555,14 +1555,19 @@ class UniversalCompletenessMCPServer:
             )
 
         # Validate completeness
-        validation_result = {
+        present_requirements: List[Dict[str, Any]] = []
+        missing_requirements: List[Dict[str, Any]] = []
+        recommendations: List[str] = []
+        quality_gate_status: Dict[str, str] = {}
+
+        validation_result: Dict[str, Any] = {
             "content_type": content_type,
             "specific_type": specific_type,
             "overall_complete": True,
-            "missing_requirements": [],
-            "present_requirements": [],
-            "recommendations": [],
-            "quality_gate_status": {},
+            "missing_requirements": missing_requirements,
+            "present_requirements": present_requirements,
+            "recommendations": recommendations,
+            "quality_gate_status": quality_gate_status,
         }
 
         # Check each requirement
@@ -1570,20 +1575,22 @@ class UniversalCompletenessMCPServer:
             if req.required:
                 # Check if requirement is met based on implemented components
                 requirement_met = self._check_requirement_met(
-                    req, implemented_components, content_description
+                    req,
+                    implemented_components,
+                    content_description if isinstance(content_description, str) else "",
                 )
 
                 if requirement_met:
-                    validation_result["present_requirements"].append(
+                    present_requirements.append(
                         {
                             "name": req.name,
                             "status": "implemented",
                             "impact": req.impact,
                         }
                     )
-                    validation_result["quality_gate_status"][req.name] = "passed"
+                    quality_gate_status[req.name] = "passed"
                 else:
-                    validation_result["missing_requirements"].append(
+                    missing_requirements.append(
                         {
                             "name": req.name,
                             "impact": req.impact,
@@ -1591,11 +1598,9 @@ class UniversalCompletenessMCPServer:
                             "validation_criteria": req.validation_criteria,
                         }
                     )
-                    validation_result["quality_gate_status"][req.name] = "failed"
+                    quality_gate_status[req.name] = "failed"
                     validation_result["overall_complete"] = False
-                    validation_result["recommendations"].append(
-                        f"Implement {req.name}: {req.purpose}"
-                    )
+                    recommendations.append(f"Implement {req.name}: {req.purpose}")
 
         # Add universal principles check
         for (
