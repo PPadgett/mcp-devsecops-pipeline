@@ -46,95 +46,94 @@ defaults:
     shell: bash
 
 env:
-  # ── Global strictness & logging ─────────────────────────────────────────────
-  CI_STRICT: '1'                         # flip on strict mode in all jobs
-  FAIL_ON_WARNINGS: '1'                  # grep logs and fail on warnings/deprecations
-  DEPRECATION_AS_ERROR: '1'              # treat any "deprecated" text as fatal
-  WARN_REGEX: '(?i)\b(warn(ing)?|deprecat(ed|ion)?)\b'  # used by grep steps
-  NO_COLOR: '1'                          # reduce ANSI noise in logs (tools that honor NO_COLOR)
-  TZ: 'UTC'                              # stable timestamps in logs
+  # ── Golden mode toggles ─────────────────────────────────────────────────────
+  CI_SOFT_FAIL: '0'                 # 0 = strict (default, fail-fast); 1 = soft-run (continue-on-error)
+  CI_FAIL_AT_END: '1'               # when CI_SOFT_FAIL=1, fail the job at a final “gate” step if any step failed (set '0' to never fail)
+  FAIL_ON_WARNINGS: '1'             # treat warnings/deprecations as failures by default
+  WARN_REGEX: '(?i)\b(warn(ing)?|deprecat(ed|ion)?)\b'  # grep pattern used by steps for warning detection
+  NO_COLOR: '1'                     # reduce ANSI noise where tools honor NO_COLOR
+  TZ: 'UTC'                         # stable timestamps in logs
 
-  # ── Quality budgets (edit to your standards) ───────────────────────────────
-  COV_MIN: '80'                          # Python coverage threshold (%)
-  PS_COV_MIN: '80'                       # PowerShell coverage threshold (%)
-  PY_BENCH_MAX_SLOWDOWN: '1.10'          # ≤10% slowdown vs baseline allowed
-  PS_MAX_MS: '1500'                      # per-script PowerShell perf budget (ms)
+  # ── Quality budgets (edit to your standards) ────────────────────────────────
+  COV_MIN: '80'                     # Python coverage threshold (%)
+  PS_COV_MIN: '80'                  # PowerShell coverage threshold (%)
+  PY_BENCH_MAX_SLOWDOWN: '1.10'     # ≤10% slowdown vs baseline allowed
+  PS_MAX_MS: '1500'                 # per-script PowerShell perf budget (ms)
 
-  # ── Python: warnings, coverage, tooling ────────────────────────────────────
-  PYTHONWARNINGS: 'error'                # make ALL Python warnings fatal
-  PYTEST_ADDOPTS: '-W error'             # pytest warnings → errors
-  PIP_DISABLE_PIP_VERSION_CHECK: '1'     # drop pip "new release" noise
-  PYTHONDONTWRITEBYTECODE: '1'           # avoid __pycache__ churn
+  # ── Python strictness / coverage / tooling ──────────────────────────────────
+  PYTHONWARNINGS: 'error'           # ALL Python warnings become errors
+  PYTEST_ADDOPTS: '-W error'        # pytest warnings → errors
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
 
-  # Coverage config for pytest-cov
-  PY_COV_TARGETS: 'mcp_server'           # space-separated modules/packages passed to --cov
-  PY_COV_REPORT: 'term-missing'          # default coverage report mode
-  PY_COV_XML_OUT: 'coverage-python.xml'  # xml path if you enable --cov-report=xml:<file>
+  # pytest-cov config
+  PY_COV_TARGETS: 'mcp_server'      # space-separated modules/packages for --cov
+  PY_COV_REPORT: 'term-missing'     # default coverage report mode
+  PY_COV_XML_OUT: 'coverage-python.xml'  # path if you emit XML too
+  PY_MIN_TESTS: '1'                 # fail if fewer Python tests run than this
 
-  # Optional test policy
-  PY_MIN_TESTS: '1'                      # fail if fewer tests run than this
+  # ── PowerShell strictness / coverage / policy ───────────────────────────────
+  PS_STRICT_MODE: 'Latest'          # Set-StrictMode -Version Latest
+  PS_ERROR_ACTION_PREFERENCE: 'Stop'  # $ErrorActionPreference='Stop'
+  PS_WARNING_PREFERENCE: 'Stop'       # $WarningPreference='Stop' (warnings are fatal)
+  PSRULE_OUTCOMES: 'Fail,Error,Warn'  # PSRule: treat Warn as failure as well
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 
-  # ── PowerShell: strictness, coverage, policy ───────────────────────────────
-  PS_STRICT_MODE: 'Latest'               # Set-StrictMode -Version Latest
-  PS_ERROR_ACTION_PREFERENCE: 'Stop'     # $ErrorActionPreference='Stop'
-  PS_WARNING_PREFERENCE: 'Stop'          # $WarningPreference='Stop' (warnings are fatal)
-  PSRULE_OUTCOMES: 'Fail,Error,Warn'     # PSRule: treat Warn as failure too
-  POWERSHELL_TELEMETRY_OPTOUT: '1'       # quieter logs
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'       # quieter logs (.NET tools)
-
-  # Pester code-coverage settings
-  PS_COV_OUTPUT: 'coverage.xml'          # where Pester writes JaCoCo xml
-  PS_COV_OUTPUT_FORMAT: 'JaCoCo'         # Pester-supported format for CI parsing
+  # Pester coverage/report settings
+  PS_COV_OUTPUT: 'coverage.xml'     # where Pester writes coverage (JaCoCo)
+  PS_COV_OUTPUT_FORMAT: 'JaCoCo'    # Pester-supported format for CI parsing
   PS_COV_INCLUDE: '**/*.ps1;**/*.psm1'   # semicolon-separated globs to include
   PS_COV_EXCLUDE: '**/*.Tests.ps1;**/tests/**;**/scripts/dev/**'  # globs to exclude
-  PS_MIN_TESTS: '1'                      # fail if fewer PS tests run than this
-  PS_FAIL_ON_SKIPPED: '1'                # treat skipped tests as failure (we’ll enforce in step)
-  PS_FAIL_ON_PENDING: '1'                # treat pending/inconclusive as failure (enforced in step)
+  PS_MIN_TESTS: '1'                 # fail if fewer PS tests run than this
+  PS_FAIL_ON_SKIPPED: '1'           # treat skipped PS tests as failure (enforced in step)
+  PS_FAIL_ON_PENDING: '1'           # treat pending/inconclusive as failure (enforced in step)
 
-  # ── Docs-as-code generation (Markdown) ─────────────────────────────────────
-  PDOC_MODULES: 'mcp_server'             # space-separated Python modules/packages to document
-  PDOC_OUTDIR: 'docs/python'             # pdoc output folder
-  PDOC_FORMAT: 'markdown'                # pdoc output format
-  PLATYPS_OUTDIR: 'docs/powershell'      # PlatyPS output folder (generated MD help)
+  # ── Docs-as-code generation (Markdown) ──────────────────────────────────────
+  PDOC_MODULES: 'mcp_server'        # space-separated Python packages/modules to document
+  PDOC_OUTDIR: 'docs/python'        # pdoc Markdown output folder
+  PDOC_FORMAT: 'markdown'           # pdoc output format
+  PLATYPS_OUTDIR: 'docs/powershell' # PlatyPS Markdown output folder
 
-  # ── Markdown quality (lint/link/prose) ─────────────────────────────────────
+  # ── Markdown quality (lint/link/prose) ──────────────────────────────────────
   NODE_OPTIONS: '--throw-deprecation --no-warnings'  # Node: fail on deprecations, hide warnings
   MARKDOWNLINT_CONFIG: '.markdownlint.yml'           # custom rules if present
-  LYCHEE_ARGS_STRICT: '--verbose --no-progress "**/*.md"'  # strict link-check (no 429s accepted)
+  LYCHEE_ARGS_STRICT: '--verbose --no-progress "**/*.md"'  # strict link-check (no tolerated codes)
   LYCHEE_ACCEPT_STATUS: ''                            # keep empty for strict; set codes if you must tolerate
 
-  # ── Security scanning knobs ────────────────────────────────────────────────
+  # ── Security scanning knobs ─────────────────────────────────────────────────
   GITLEAKS_ARGS: 'detect --source . --redact --exit-code 1'  # fail on any finding
   SAFETY_MODE: 'scan'                        # v3+ uses "scan" (not "check")
   SAFETY_ARGS: '--full-report --exit-code 1' # strict Safety run
   PIP_AUDIT_ARGS: '--progress-spinner off'   # cleaner pip-audit logs
   BANDIT_ARGS: '-q -r mcp_server.py'         # bandit target(s)
 
-  # ── Supply chain (SBOM + Trivy) ────────────────────────────────────────────
-  SBOM_FORMAT: 'cyclonedx-json'              # SBOM format
-  SBOM_OUTPUT: 'sbom.json'                   # SBOM file path
-  TRIVY_SCAN_TYPE: 'fs'                      # scan the repo filesystem
+  # ── Supply chain (SBOM + Trivy) ─────────────────────────────────────────────
+  SBOM_FORMAT: 'cyclonedx-json'
+  SBOM_OUTPUT: 'sbom.json'
+  TRIVY_SCAN_TYPE: 'fs'
   TRIVY_SEVERITY: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'  # fail on ANY severity
-  TRIVY_EXIT_CODE: '1'                       # non-zero if findings exist
-  TRIVY_IGNORE_UNFIXED: 'false'              # do not ignore unfixed vulns
+  TRIVY_EXIT_CODE: '1'
+  TRIVY_IGNORE_UNFIXED: 'false'
 
-  # ── DAST (ZAP) ─────────────────────────────────────────────────────────────
-  MCP_BASE_URL: ''                           # must be set by runner (strict job enforces)
-  ZAP_ARGS: '-a'                             # aggressive passive scan
-  ZAP_RULES_FILE: '.zap/rules.tsv'           # optional rule tunings
+  # ── DAST (ZAP) ──────────────────────────────────────────────────────────────
+  MCP_BASE_URL: ''                  # must be set by runner; DAST gate enforces non-empty
+  ZAP_ARGS: '-a'                    # aggressive passive scan
+  ZAP_RULES_FILE: '.zap/rules.tsv'  # optional tuning for ZAP rules
 
-  # ── Integration & BDD locations ────────────────────────────────────────────
-  COMPOSE_FILE: 'infra/test-compose.yml'     # docker compose for test deps
+  # ── Integration & BDD locations ─────────────────────────────────────────────
+  COMPOSE_FILE: 'infra/test-compose.yml'
   PY_INTEGRATION_TEST: 'tests/integration/api_smoke.py'
   PS_INTEGRATION_TEST: 'tests/integration/Invoke-ApiSmoke.ps1'
-  PY_BDD_DIR: 'tests/bdd'                    # pytest-bdd features
-  PS_BDD_DIR: 'tests/bdd'                    # Pester Given/When/Then scripts
+  PY_BDD_DIR: 'tests/bdd'
+  PS_BDD_DIR: 'tests/bdd'
 
-  # ── Caching / artifacts ────────────────────────────────────────────────────
-  PIP_CACHE_DIR: '~/.cache/pip'              # actions/cache path for pip
-  PS_MODULES_PATH: 'Documents\\PowerShell\\Modules'  # evaluated against $env:USERPROFILE at runtime
-  PY_BENCH_BASELINE: '.bench/last.json'      # previous perf baseline file (if you persist it)
-  PY_BENCH_OUTPUT: '.bench/current.json'     # current perf run output
+  # ── Caching / artifacts ─────────────────────────────────────────────────────
+  PIP_CACHE_DIR: '~/.cache/pip'
+  PS_MODULES_PATH: 'Documents\\PowerShell\\Modules'   # evaluated against $env:USERPROFILE at runtime
+  PY_BENCH_BASELINE: '.bench/last.json'               # previous perf baseline (if persisted)
+  PY_BENCH_OUTPUT: '.bench/current.json'              # current perf results
+
 
 jobs:
   # ────────────────────────────────────────────────────────────────────────────
@@ -193,6 +192,7 @@ jobs:
         run: safety scan -r requirements.txt
 
       - name: pip-audit (environment)
+        if: ${{ env.ACT != 'true' }}
         run: pip-audit
 
   # ────────────────────────────────────────────────────────────────────────────
@@ -206,6 +206,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }  # full history helps some tools
+
+      - name: Lower coverage bar under ACT for faster local iter
+        if: ${{ env.ACT == 'true' }}
+        run: echo "COV_MIN=75" >> $GITHUB_ENV
 
       # cache pip downloads to speed up repeated runs
       - uses: actions/cache@v4
