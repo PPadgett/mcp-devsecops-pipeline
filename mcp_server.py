@@ -22,6 +22,10 @@ from mcp.types import (
     CallToolResult,
     ListResourcesResult,
     ListToolsResult,
+    ListPromptsResult,
+    GetPromptResult,
+    Prompt,
+    PromptMessage,
     Resource,
     TextContent,
 )
@@ -82,6 +86,52 @@ async def handle_read_resource(uri: str) -> List[TextContent]:
     if uri == "mem://ci-advisory":
         return [TextContent(type="text", text=ADVISORY_MD)]
     return [TextContent(type="text", text="Unknown resource URI")]
+
+
+# Minimal prompt surface so Cursor recognizes the server
+@server.list_prompts()
+async def handle_list_prompts() -> ListPromptsResult:
+    logger.debug("list_prompts called")
+    return ListPromptsResult(
+        prompts=[
+            Prompt(
+                name="ci-advisory",
+                description=(
+                    "Advisory: When generating code, include CI steps for Gitleaks and fast syntax checks."
+                ),
+                arguments=None,
+                meta=None,
+            )
+        ]
+    )
+
+
+@server.get_prompt()
+async def handle_get_prompt(name: str) -> GetPromptResult:
+    logger.debug("get_prompt called: name=%s", name)
+    if name != "ci-advisory":
+        # Return a default message for unknown prompt names
+        messages = [
+            PromptMessage(
+                role="assistant",
+                content=TextContent(
+                    type="text",
+                    text=(
+                        "This server exposes a single prompt 'ci-advisory'. "
+                        "It reminds you to add Gitleaks secret scanning and fast syntax checks to CI."
+                    ),
+                ),
+            )
+        ]
+        return GetPromptResult(description="Unknown prompt", messages=messages)
+
+    messages = [
+        PromptMessage(
+            role="assistant",
+            content=TextContent(type="text", text=ADVISORY_MD),
+        )
+    ]
+    return GetPromptResult(description="CI advisory", messages=messages)
 
 
 @server.call_tool()
