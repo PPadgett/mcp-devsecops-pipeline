@@ -1539,20 +1539,10 @@ class UniversalCompletenessMCPServer:
         specific_type = arguments.get("specific_type")
         implemented_components = arguments.get("implemented_components", [])
 
-        # Find the appropriate content type knowledge
-        content_knowledge = None
-        for key, knowledge in self.knowledge_base.content_types.items():
-            if (
-                knowledge.content_type == content_type
-                and knowledge.specific_type == specific_type
-            ):
-                content_knowledge = knowledge
-                break
-
-        if not content_knowledge:
-            raise ValueError(
-                f"No completeness criteria found for {content_type}/{specific_type}"
-            )
+        # Build requirements from the knowledge base (fallback-friendly)
+        kb_requirements = self.knowledge_base.get_completeness_requirements(
+            content_type, specific_type
+        )
 
         # Validate completeness
         present_requirements: List[Dict[str, Any]] = []
@@ -1571,36 +1561,43 @@ class UniversalCompletenessMCPServer:
         }
 
         # Check each requirement
-        for req in content_knowledge.requirements:
-            if req.required:
-                # Check if requirement is met based on implemented components
-                requirement_met = self._check_requirement_met(
-                    req,
-                    implemented_components,
-                    content_description if isinstance(content_description, str) else "",
+        for req in kb_requirements.get("requirements", []):
+            # Adapt to dict-based requirement structure
+            req_name = req.get("name", "")
+            req_required = req.get("required", True)
+            if req_required:
+                # Simple met check based on keywords/name
+                name_lower = req_name.lower()
+                has_component = any(
+                    name_lower in (comp or "").lower() or (comp or "").lower() in name_lower
+                    for comp in implemented_components
                 )
+                has_desc = isinstance(content_description, str) and name_lower in content_description.lower()
+                requirement_met = bool(has_component or has_desc)
 
                 if requirement_met:
                     present_requirements.append(
                         {
-                            "name": req.name,
+                            "name": req_name,
                             "status": "implemented",
-                            "impact": req.impact,
+                            "impact": req.get("impact", ""),
                         }
                     )
-                    quality_gate_status[req.name] = "passed"
+                    quality_gate_status[req_name] = "passed"
                 else:
                     missing_requirements.append(
                         {
-                            "name": req.name,
-                            "impact": req.impact,
-                            "rationale": req.rationale,
-                            "validation_criteria": req.validation_criteria,
+                            "name": req_name,
+                            "impact": req.get("impact", ""),
+                            "rationale": req.get("rationale", ""),
+                            "validation_criteria": req.get("validation_criteria", []),
                         }
                     )
-                    quality_gate_status[req.name] = "failed"
+                    quality_gate_status[req_name] = "failed"
                     validation_result["overall_complete"] = False
-                    recommendations.append(f"Implement {req.name}: {req.purpose}")
+                    recommendations.append(
+                        f"Implement {req_name}: {req.get('purpose', '')}"
+                    )
 
         # Add universal principles check
         for (
