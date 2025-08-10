@@ -182,10 +182,12 @@ async def main() -> None:
     # stdio_server yields (read_stream, write_stream)
     async with stdio_server() as (read_stream, write_stream):
         logger.info("Server running on stdio (awaiting client)")
+        # Provide a proper InitializationOptions object for this mcp package version
+        init_opts = server.create_initialization_options()
         await server.run(
             read_stream,
             write_stream,
-            initialization_options={},
+            initialization_options=init_opts,
             raise_exceptions=True,
         )
 
