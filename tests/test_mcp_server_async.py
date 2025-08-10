@@ -171,6 +171,30 @@ async def test_call_tool_get_testing_strategy_documentation_simple():
     assert len(data.get("recommendations", [])) <= 2
 
 
+@pytest.mark.asyncio
+async def test_call_tool_get_testing_strategy_other_types():
+    server = UniversalCompletenessMCPServer()
+    for ct, cx in [
+        ("diagram", "medium"),
+        ("ui_component", "complex"),
+        ("configuration", "complex"),
+    ]:
+        res = await server._handle_call_tool(
+            "get_testing_strategy", {"content_type": ct, "complexity": cx}
+        )
+        data = json.loads(res.content[0].text)
+        assert data["content_type"] == ct
+        assert data["complexity"] == cx
+        assert "recommendations" in data and len(data["recommendations"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_universal_principles_unknown_type_error():
+    server = UniversalCompletenessMCPServer()
+    with pytest.raises(ValueError):
+        await server._get_universal_principles({"principle_type": "nonexistent"})
+
+
 def test_check_requirement_met_helper_matches_components():
     server = UniversalCompletenessMCPServer()
     req = CompletenessRequirement(
