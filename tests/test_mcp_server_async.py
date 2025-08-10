@@ -118,6 +118,7 @@ async def test_call_tool_error_branch_unknown_tool():
     payload = res.content[0].text
     assert payload.startswith("Error:")
 
+
 def test_check_requirement_met_helper_matches_components():
     server = UniversalCompletenessMCPServer()
     req = CompletenessRequirement(
