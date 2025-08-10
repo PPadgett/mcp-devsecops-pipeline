@@ -12,7 +12,8 @@
         "PYTHONUTF8": "1",
         "MCP_LOG_LEVEL": "DEBUG",
         "MCP_DEBUG": "1",
-        "MCP_LOG_FILE": "C:\\LocalDevPipeline\\mcp-devsecops-pipeline\\mcp.log"
+        "MCP_LOG_FILE": "C:\\LocalDevPipeline\\mcp-devsecops-pipeline\\mcp.log",
+        "MCP_TRACE_JSON": "1"
       },
       "cwd": "C:\\LocalDevPipeline\\mcp-devsecops-pipeline"
     }

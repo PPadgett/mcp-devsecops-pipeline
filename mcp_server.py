@@ -26,6 +26,8 @@ from mcp.types import (
     GetPromptResult,
     Prompt,
     PromptMessage,
+    ListRootsResult,
+    Root,
     Resource,
     TextContent,
 )
@@ -84,6 +86,7 @@ async def handle_list_resources() -> ListResourcesResult:
 async def handle_read_resource(uri: str) -> List[TextContent]:
     logger.debug("read_resource called: uri=%s", uri)
     if uri == "mem://ci-advisory":
+        logger.debug("read_resource returning advisory markdown")
         return [TextContent(type="text", text=ADVISORY_MD)]
     return [TextContent(type="text", text="Unknown resource URI")]
 
@@ -131,7 +134,20 @@ async def handle_get_prompt(name: str) -> GetPromptResult:
             content=TextContent(type="text", text=ADVISORY_MD),
         )
     ]
+    logger.debug("get_prompt returning advisory markdown message")
     return GetPromptResult(description="CI advisory", messages=messages)
+
+
+# Optional roots so Cursor can request workspace roots without error
+@server.list_roots()
+async def handle_list_roots() -> ListRootsResult:
+    logger.debug("list_roots called")
+    # Provide a single read-only root pointing to current working directory
+    try:
+        cwd = os.getcwd()
+    except Exception:
+        cwd = "."
+    return ListRootsResult(roots=[Root(uri=f"file://{cwd}")])
 
 
 @server.call_tool()
@@ -164,6 +180,14 @@ async def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    # Increase verbosity of mcp internals when debug logging is enabled
+    if log_level <= logging.DEBUG:
+        for noisy_logger in (
+            "mcp.server.lowlevel.server",
+            "mcp.server.highlevel.server",
+            "mcp.shared.session",
+        ):
+            logging.getLogger(noisy_logger).setLevel(logging.DEBUG)
 
     # Optional file logging when MCP_LOG_FILE is set
     log_file = os.getenv("MCP_LOG_FILE")
@@ -183,7 +207,17 @@ async def main() -> None:
     async with stdio_server() as (read_stream, write_stream):
         logger.info("Server running on stdio (awaiting client)")
         # Provide a proper InitializationOptions object for this mcp package version
-        init_opts = server.create_initialization_options()
+        # Also request server-side logging to be visible to the client
+        init_opts = server.create_initialization_options(
+            notification_options=None,
+            experimental_capabilities={
+                "logging": {"level": os.getenv("MCP_LOG_LEVEL", "DEBUG").upper()}
+            },
+        )
+        try:
+            server.set_logging_level()
+        except Exception as e:
+            logger.debug("set_logging_level not supported: %s", e)
         await server.run(
             read_stream,
             write_stream,

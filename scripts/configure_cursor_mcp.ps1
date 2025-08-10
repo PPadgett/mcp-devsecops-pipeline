@@ -8,12 +8,14 @@ param(
     [switch]$DebugLogging,
     [string]$LogFile,
     [switch]$NoBackup,
-    [switch]$Absolute
+    [switch]$Absolute,
+    [switch]$WriteProjectFile
 )
 
 $ErrorActionPreference = 'Stop'
 
 if (-not $PSBoundParameters.ContainsKey('DebugLogging')) { $DebugLogging = $true }
+if (-not $PSBoundParameters.ContainsKey('WriteProjectFile')) { $WriteProjectFile = $true }
 if (-not $PSBoundParameters.ContainsKey('LogFile') -or [string]::IsNullOrWhiteSpace($LogFile)) {
     $LogFile = Join-Path $WorkspacePath 'mcp.log'
 }
@@ -23,6 +25,8 @@ if (-not (Test-Path $WorkspacePath)) {
 }
 
 $cursorConfigPath = Join-Path $WorkspacePath 'cursor_mcp.json'
+$projectDir = Join-Path $WorkspacePath '.cursor'
+$projectConfigPath = Join-Path $projectDir 'mcp.json'
 
 # Ensure scripts directory is the working directory for relative paths
 Push-Location $WorkspacePath
@@ -80,6 +84,15 @@ try {
     Set-Content -Path $cursorConfigPath -Value ($json + "`n") -Encoding UTF8
 
     Write-Host "Wrote: $cursorConfigPath" -ForegroundColor Green
+    if ($WriteProjectFile) {
+        if (-not (Test-Path $projectDir)) { New-Item -ItemType Directory -Path $projectDir | Out-Null }
+        if ((Test-Path $projectConfigPath) -and -not $NoBackup) {
+            $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+            Copy-Item $projectConfigPath "$projectConfigPath.$timestamp.bak" -Force
+        }
+        Set-Content -Path $projectConfigPath -Value ($json + "`n") -Encoding UTF8
+        Write-Host "Wrote: $projectConfigPath" -ForegroundColor Green
+    }
     Write-Host "Python: $commandValue ($pyVer)" -ForegroundColor DarkGray
     Write-Host "Log file: $LogFile" -ForegroundColor DarkGray
     Write-Host "Debug: $($DebugLogging.IsPresent) | Level: $LogLevel" -ForegroundColor DarkGray
