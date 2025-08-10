@@ -119,6 +119,58 @@ async def test_call_tool_error_branch_unknown_tool():
     assert payload.startswith("Error:")
 
 
+@pytest.mark.asyncio
+async def test_call_tool_get_completeness_requirements_prototype():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_call_tool(
+        "get_completeness_requirements",
+        {"content_type": "code", "specific_type": "python", "purpose": "prototype"},
+    )
+    data = json.loads(res.content[0].text)
+    assert data["purpose"] == "prototype"
+    assert isinstance(data.get("requirements"), list)
+
+
+@pytest.mark.asyncio
+async def test_call_tool_validate_content_completeness():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_call_tool(
+        "validate_content_completeness",
+        {
+            "content_description": "unit tests and docs",
+            "content_type": "code",
+            "specific_type": "python",
+            "implemented_components": ["unit tests", "documentation"],
+        },
+    )
+    data = json.loads(res.content[0].text)
+    assert "overall_complete" in data
+    assert "present_requirements" in data and isinstance(
+        data["present_requirements"], list
+    )
+
+
+@pytest.mark.asyncio
+async def test_call_tool_get_universal_principles_all():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_call_tool("get_universal_principles", {})
+    data = json.loads(res.content[0].text)
+    assert "universal_principles" in data
+
+
+@pytest.mark.asyncio
+async def test_call_tool_get_testing_strategy_documentation_simple():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_call_tool(
+        "get_testing_strategy",
+        {"content_type": "documentation", "complexity": "simple"},
+    )
+    data = json.loads(res.content[0].text)
+    assert data["content_type"] == "documentation"
+    # simple complexity trims recommendations; should be small (<=2)
+    assert len(data.get("recommendations", [])) <= 2
+
+
 def test_check_requirement_met_helper_matches_components():
     server = UniversalCompletenessMCPServer()
     req = CompletenessRequirement(
