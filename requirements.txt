@@ -1,5 +1,5 @@
 mcp==1.12.4
-asyncio==4.0.0
+anyio==4.9.0
 typing-extensions==4.14.1
 
 # Testing dependencies
