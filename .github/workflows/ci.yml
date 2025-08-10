@@ -65,6 +65,7 @@ env:
   PYTEST_ADDOPTS: '-W error'        # pytest warnings → errors
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
   PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
 
   # pytest-cov config
   PY_COV_TARGETS: 'mcp_server'      # space-separated modules/packages for --cov
@@ -297,7 +298,7 @@ jobs:
 
       - name: Fast Python syntax check (AST)
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import os, ast, sys
           EXCLUDE={'.git','.github','.venv','venv','__pycache__','.pytest_cache','htmlcov','node_modules','docs/python'}
           errs=[]
