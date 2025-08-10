@@ -17,7 +17,9 @@ async def test_async_get_completeness_requirements_success():
     payload = json.loads(result.content[0].text)
     assert payload["content_type"] == "code"
     assert payload["specific_type"] == "python"
-    assert isinstance(payload["requirements"], list) and len(payload["requirements"]) > 0
+    assert (
+        isinstance(payload["requirements"], list) and len(payload["requirements"]) > 0
+    )
 
 
 @pytest.mark.asyncio
@@ -87,7 +89,9 @@ async def test_async_get_universal_principles_all():
 @pytest.mark.asyncio
 async def test_async_get_testing_strategy():
     server = UniversalCompletenessMCPServer()
-    result = await server._get_testing_strategy({"content_type": "code", "complexity": "complex"})
+    result = await server._get_testing_strategy(
+        {"content_type": "code", "complexity": "complex"}
+    )
     payload = json.loads(result.content[0].text)
     assert payload["content_type"] == "code"
     assert payload["complexity"] == "complex"
@@ -109,5 +113,3 @@ def test_check_requirement_met_helper_matches_components():
     assert server._check_requirement_met(req, ["static analysis"], "") is True
     assert server._check_requirement_met(req, [], "run static analysis") is True
     assert server._check_requirement_met(req, [], "no relevant keywords") is False
-
-
