@@ -174,12 +174,12 @@ jobs:
         run: mypy mcp_server.py
 
       # ----- DOCS-AS-CODE (Python) — generate Markdown from code before coverage -----
-      - name: Generate Python docs (pdoc → Markdown)
+      - name: Generate Python docs (pdoc → HTML)
         run: |
           mkdir -p docs/python
           # Add more roots if you have multiple packages/modules:
-          PYTHONPATH=. pdoc -d markdown -o docs/python mcp_server
-          find docs/python -name '*.md' | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
+          PYTHONPATH=. pdoc -o docs/python mcp_server
+          find docs/python -name '*.html' | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
 
       # coverage must be the last step in this language job (as requested)
       - name: Tests (pytest + coverage gate)
