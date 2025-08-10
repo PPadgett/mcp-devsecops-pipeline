@@ -6,7 +6,6 @@ content type management, and completeness validation.
 """
 
 import pytest
-from typing import Dict, Any
 
 
 class TestKnowledgeBaseInitialization:

@@ -5,7 +5,6 @@ Tests complete workflows and end-to-end functionality.
 """
 
 import pytest
-import asyncio
 
 
 class TestMCPServerIntegration:
@@ -110,10 +109,8 @@ class TestPerformance:
 
         # Perform operations
         for i in range(50):
-            requirements = knowledge_base.get_completeness_requirements(
-                "code", "python"
-            )
-            validation = knowledge_base.validate_content_completeness(
+            knowledge_base.get_completeness_requirements("code", "python")
+            knowledge_base.validate_content_completeness(
                 "code", "python", f"App {i}", ["unit_tests", "linting"]
             )
 

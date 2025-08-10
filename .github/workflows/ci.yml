@@ -47,8 +47,8 @@ defaults:
 
 env:
   # quality budgets (edit to fit your org standards)
-  COV_MIN: '60'                  # Python coverage threshold (percent)
-  PS_COV_MIN: '70'               # PowerShell coverage threshold (percent)
+  COV_MIN: '80'                  # Python coverage threshold (percent)
+  PS_COV_MIN: '80'               # PowerShell coverage threshold (percent)
   PY_BENCH_MAX_SLOWDOWN: '1.10'  # e.g., allow ≤10% slowdown vs baseline
   PS_MAX_MS: '1500'              # per-script perf budget in milliseconds
 

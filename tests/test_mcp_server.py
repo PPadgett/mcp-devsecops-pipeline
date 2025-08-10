@@ -6,7 +6,6 @@ tool registration, and server capabilities.
 """
 
 import pytest
-from mcp_server import UniversalCompletenessMCPServer
 
 
 class TestMCPServerInitialization:

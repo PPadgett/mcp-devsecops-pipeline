@@ -12,23 +12,18 @@ proper validation, testing, and documentation for any content they create.
 import asyncio
 import json
 import logging
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List
 from dataclasses import dataclass
-from pathlib import Path
-import re
 
 # MCP imports
 from mcp.server import Server, NotificationOptions
 from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
 from mcp.types import (
-    CallToolRequest,
     CallToolResult,
-    ListToolsRequest,
     ListToolsResult,
     Tool,
     TextContent,
-    LoggingLevel,
 )
 
 # Configure logging
