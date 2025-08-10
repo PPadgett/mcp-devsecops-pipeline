@@ -1,0 +1,89 @@
+# MCP Server Configuration for Universal CI/CD Pipeline Testing Completeness
+
+server:
+  name: "universal-cicd-pipeline-testing-completeness-server"
+  version: "1.0.0"
+  description: "Universal MCP server providing CI/CD pipeline testing completeness criteria for any content type"
+
+capabilities:
+  tools: true
+  resources: false
+  prompts: false
+
+tools:
+  - name: "get_completeness_requirements"
+    description: "Get CI/CD pipeline testing requirements for ANY type of content creation"
+  - name: "validate_content_completeness"
+    description: "Validate if ANY content meets CI/CD pipeline testing criteria"
+  - name: "get_universal_principles"
+    description: "Get universal CI/CD pipeline principles that apply to all content types"
+  - name: "get_testing_strategy"
+    description: "Get CI/CD pipeline testing strategy recommendations for any content type"
+
+knowledge_base:
+  sources:
+    - "CI_CD_PIPELINES.md"
+    - "CI_CD_Validation_Guide.md"
+    - "CI_CD_ Info.md"
+  
+  # Universal Content Types - These are examples, not limitations
+  # The server provides completeness criteria for ANY content type
+  content_types:
+    # Code Content (Examples)
+    code:
+      - scripting          # Bash, PowerShell, Python, shell scripts, batch files
+      - interpreted        # Python, JavaScript, Ruby, PHP, Perl, Lua, etc.
+      - compiled           # Java, C#, Go, Rust, C++, C, Swift, Kotlin, etc.
+      - web_technologies   # HTML, CSS, TypeScript, JSX, Vue, Angular, Svelte
+      - mobile_dev         # React Native, Flutter, Swift, Kotlin, Xamarin
+      - data_science       # Jupyter, R, MATLAB, SAS, Stata
+      - devops_scripts     # Ansible, Chef, Puppet, etc.
+      - any_language       # Universal principles apply to any programming language
+    
+    # Documentation Content (Examples)
+    documentation:
+      - markdown           # Technical docs, README, wikis, guides
+      - api_documentation  # OpenAPI, GraphQL, endpoint docs
+      - technical_writing  # User manuals, system docs, architecture docs
+      - code_comments      # Inline docs, docstrings, JSDoc, JavaDoc
+      - any_doc_format     # Universal validation principles
+    
+    # Visual Content (Examples)
+    diagram:
+      - mermaid            # Flowcharts, sequence diagrams, architecture
+      - vega_lite          # Data visualizations, charts, dashboards
+      - plantuml           # UML diagrams, sequence, class diagrams
+      - d3_visualizations  # Interactive charts, graphs, data stories
+      - any_visual_format  # Diagrams, charts, graphs, schemas, blueprints
+    
+    # UI/UX Content (Examples)
+    ui_component:
+      - react_components   # Functional components, UI libraries, hooks
+      - design_systems     # Component libraries, style guides, design tokens
+      - css_frameworks     # Tailwind, Bootstrap, Material-UI, custom styles
+      - any_ui_framework   # Universal completeness criteria
+    
+    # Configuration Content (Examples)
+    configuration:
+      - terraform          # Infrastructure as Code
+      - docker             # Containers, Dockerfiles, docker-compose
+      - kubernetes         # Orchestration, Helm charts, operators
+      - any_config         # YAML, JSON, XML, INI, environment files
+    
+    # Universal Scope Note
+    universal_scope:
+      note: "The above content types are examples only. The MCP server provides completeness criteria for ANY content type that requires validation, testing, or quality assurance. The universal principles apply regardless of the specific technology, language, or format used."
+  
+  universal_principles:
+    - shift_left
+    - quality_gates
+    - documentation_as_code
+    - security_first
+  
+  testing_strategies:
+    - test_pyramid
+    - universal_testing_principle
+  
+  security_practices:
+    - universal_security_principle
+    - shift_left_security

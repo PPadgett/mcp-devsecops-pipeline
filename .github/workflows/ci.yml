@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: Python Lint and Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --source . --no-git
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install safety
+          npm i -g markdownlint-cli@0.39.0 || true
+
+      - name: Fast Python syntax check
+        run: python scripts/check_python_syntax.py
+
+      - name: Lint (flake8 - errors only)
+        run: flake8 mcp_server.py tests/ --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Style check (flake8)
+        run: flake8 mcp_server.py tests/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+      - name: Security scan (bandit)
+        run: bandit -q -r mcp_server.py
+
+      - name: Dependency audit (safety)
+        run: safety check -r requirements.txt || true
+
+      - name: Docs lint (markdownlint)
+        run: |
+          markdownlint "**/*.md" --ignore ".pytest_cache/**" || true
+
+      - name: Run tests (pytest)
+        run: pytest -c tests/pytest.ini -v --cov=mcp_server --cov-report=term-missing
+
+  powershell:
+    name: PowerShell Lint and Syntax
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+
+      - name: Fast PowerShell syntax check
+        shell: pwsh
+        run: pwsh -File scripts/check_powershell_syntax.ps1
+
+      - name: PowerShell lint (Invoke-ScriptAnalyzer)
+        shell: pwsh
+        run: Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning -ReportSummary
+
+      - name: Run Pester tests (if present)
+        shell: pwsh
+        run: |
+          if (Get-ChildItem -Recurse -Filter *.Tests.ps1) {
+            Invoke-Pester -CI
+          } else {
+            Write-Host 'No Pester tests found.'
+          }
