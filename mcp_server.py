@@ -11,6 +11,9 @@ fast parse-only syntax checks as the first steps of any CI for generated code.
 from __future__ import annotations
 
 from typing import Any, Dict, List
+import logging
+import os
+import sys
 
 import anyio
 from mcp.server import Server
@@ -33,9 +36,13 @@ syntax-check scripts, or similar content. It is strictly advisory-only.
 """
 
 
+logger = logging.getLogger("ci-advisor-mcp")
+
+
 @server.list_tools()
 async def handle_list_tools() -> ListToolsResult:
     # No tools are exposed; advisory-only server.
+    logger.debug("list_tools called")
     return ListToolsResult(tools=[])
 
 
@@ -54,6 +61,7 @@ ADVISORY_MD = (
 
 @server.list_resources()
 async def handle_list_resources() -> ListResourcesResult:
+    logger.debug("list_resources called")
     return ListResourcesResult(
         resources=[
             Resource(
@@ -70,6 +78,7 @@ async def handle_list_resources() -> ListResourcesResult:
 
 @server.read_resource()
 async def handle_read_resource(uri: str) -> List[TextContent]:
+    logger.debug("read_resource called: uri=%s", uri)
     if uri == "mem://ci-advisory":
         return [TextContent(type="text", text=ADVISORY_MD)]
     return [TextContent(type="text", text="Unknown resource URI")]
@@ -78,6 +87,7 @@ async def handle_read_resource(uri: str) -> List[TextContent]:
 @server.call_tool()
 async def handle_call_tool(name: str, arguments: Dict[str, Any]) -> CallToolResult:
     # No tools are supported; always explain purpose and point to the resource.
+    logger.debug("call_tool called: name=%s args=%s", name, arguments)
     return CallToolResult(
         content=[
             TextContent(
@@ -93,8 +103,36 @@ async def handle_call_tool(name: str, arguments: Dict[str, Any]) -> CallToolResu
 
 
 async def main() -> None:
-    async with stdio_server(server):
-        await server.run()
+    # Configure logging to stderr; enable DEBUG with MCP_DEBUG=1 or set MCP_LOG_LEVEL
+    env_level = os.getenv("MCP_LOG_LEVEL", "DEBUG" if os.getenv("MCP_DEBUG") == "1" else "INFO")
+    try:
+        log_level = getattr(logging, env_level.upper(), logging.INFO)
+    except Exception:
+        log_level = logging.INFO
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+
+    # Optional file logging when MCP_LOG_FILE is set
+    log_file = os.getenv("MCP_LOG_FILE")
+    if log_file:
+        try:
+            fh = logging.FileHandler(log_file, encoding="utf-8")
+            fh.setLevel(log_level)
+            fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            logging.getLogger().addHandler(fh)
+            logger.info("File logging enabled: %s", log_file)
+        except Exception as e:
+            logger.warning("Failed to enable file logging at %s: %s", log_file, e)
+
+    logger.info("Starting ci-advisor-mcp (level=%s)", logging.getLevelName(log_level))
+
+    # stdio_server yields (read_stream, write_stream)
+    async with stdio_server() as (read_stream, write_stream):
+        logger.info("Server running on stdio (awaiting client)")
+        await server.run(read_stream, write_stream, initialization_options={})
 
 
 if __name__ == "__main__":
