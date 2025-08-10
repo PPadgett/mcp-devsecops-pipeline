@@ -1096,7 +1096,10 @@ class UniversalCompletenessKnowledgeBase:
         """Initialize testing strategies and decision frameworks."""
         return {
             "test_pyramid": {
-                "description": "Testing strategy with more unit tests, fewer integration tests, and even fewer E2E tests",
+                "description": (
+                    "Testing strategy with more unit tests, fewer integration tests, "
+                    "and even fewer E2E tests"
+                ),
                 "unit_tests": {
                     "percentage": "70%",
                     "description": "Fast, isolated tests of individual components",
@@ -1280,7 +1283,7 @@ class UniversalCompletenessKnowledgeBase:
         self, content_type: str, specific_type: str = None
     ) -> Dict[str, Any]:
         """Get testing strategy recommendations for a content type."""
-        strategy_type = "testing_pyramid"
+        strategy_type = "test_pyramid"
 
         if strategy_type in self.testing_strategies:
             strategy = self.testing_strategies[strategy_type]
