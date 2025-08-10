@@ -1253,16 +1253,16 @@ class UniversalCompletenessKnowledgeBase:
             else:
                 missing_components.append(req["name"])
 
-        score: float = (
+        percent_score: float = (
             (implemented_count / total_requirements) * 100
             if total_requirements > 0
             else 0.0
         )
-        is_complete = score >= 80  # 80% threshold for completeness
+        is_complete = percent_score >= 80  # 80% threshold for completeness
 
         return {
             "is_complete": is_complete,
-            "score": score,
+            "score": percent_score,
             "missing_components": missing_components,
             "implemented_components": implemented_components,
             "total_requirements": total_requirements,
