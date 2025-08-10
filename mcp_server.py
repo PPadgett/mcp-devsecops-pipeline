@@ -1439,6 +1439,9 @@ class UniversalCompletenessMCPServer:
             """List all available tools."""
             return ListToolsResult(tools=tools)
 
+        # Expose handler for testing/coverage
+        self._handle_list_tools = handle_list_tools
+
         # Register the call_tool handler
         @self.server.call_tool()
         async def handle_call_tool(
@@ -1461,6 +1464,9 @@ class UniversalCompletenessMCPServer:
                 return CallToolResult(
                     content=[TextContent(type="text", text=f"Error: {str(e)}")]
                 )
+
+        # Expose handler for testing/coverage
+        self._handle_call_tool = handle_call_tool
 
     async def _get_completeness_requirements(
         self, arguments: Dict[str, Any]

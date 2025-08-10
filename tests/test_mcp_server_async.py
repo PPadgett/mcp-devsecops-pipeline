@@ -103,6 +103,21 @@ async def test_async_get_testing_strategy():
     assert len(payload["recommendations"]) >= 1
 
 
+@pytest.mark.asyncio
+async def test_list_tools_handler_exposed_and_returns_tools():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_list_tools()
+    # pydantic model with attribute 'tools'
+    assert hasattr(res, "tools")
+
+
+@pytest.mark.asyncio
+async def test_call_tool_error_branch_unknown_tool():
+    server = UniversalCompletenessMCPServer()
+    res = await server._handle_call_tool("does_not_exist", {})
+    payload = res.content[0].text
+    assert payload.startswith("Error:")
+
 def test_check_requirement_met_helper_matches_components():
     server = UniversalCompletenessMCPServer()
     req = CompletenessRequirement(
