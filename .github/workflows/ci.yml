@@ -189,8 +189,8 @@ jobs:
         run: bandit -q -r mcp_server.py
 
       - name: Safety (SCA) on requirements
-        run: |
-          safety scan -r requirements.txt || safety check -r requirements.txt
+        if: ${{ env.ACT != 'true' }}
+        run: safety scan -r requirements.txt
 
       - name: pip-audit (environment)
         run: pip-audit
