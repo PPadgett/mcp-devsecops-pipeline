@@ -293,6 +293,12 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install flake8 bandit safety pytest pytest-cov mypy ruff black pdoc
 
+      - name: MCP server import smoke
+        run: |
+          python -c "import mcp_server; print('mcp_server import ok')"
+          # Optional stdio-run smoke under act; don't hang: run for 1s and kill
+          timeout 1s python mcp_server.py || true
+
       - name: Assert tests exist
         run: test -d tests && ls tests | grep -E '.py$|.ini|.cfg' >/dev/null
 
