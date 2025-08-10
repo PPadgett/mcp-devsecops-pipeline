@@ -1134,7 +1134,10 @@ class UniversalCompletenessKnowledgeBase:
         return {
             "universal_security_principle": {
                 "statement": "All content types can have security implications",
-                "rationale": "Security is not just about code - documentation, diagrams, and configurations can also pose security risks",
+                "rationale": (
+                    "Security is not just about code — documentation, diagrams, and "
+                    "configurations can also pose security risks"
+                ),
                 "applications": {
                     "code": "Secret detection, SAST, DAST, dependency scanning",
                     "documentation": "No sensitive information, secure links, access controls",
