@@ -69,7 +69,7 @@ function Install-Dependencies {
 function Test-MCPServerFiles {
     Write-Status "Checking MCP server files..." $Cyan
     
-    $requiredFiles = @("mcp_server.py", "requirements.txt", "mcp-server-config.yaml")
+    $requiredFiles = @("mcp_server.py", "requirements.txt")
     $missingFiles = @()
     
     foreach ($file in $requiredFiles) {

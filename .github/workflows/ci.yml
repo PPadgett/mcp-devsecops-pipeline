@@ -134,6 +134,69 @@ env:
   PY_BENCH_BASELINE: '.bench/last.json'               # previous perf baseline (if persisted)
   PY_BENCH_OUTPUT: '.bench/current.json'              # current perf results
 
+  # ── Anti-suppression / config-tampering controls ────────────────────────────
+  SUPPRESSION_ENFORCE: '1'                 # 1 = fail stage/step if suppression is detected; 0 = allow
+  SUPPRESSION_MAX_ALLOWED: '0'             # number of suppressions allowed before failing (0 = none)
+
+  # If you want a single global override for all detection (configs + inline), use this:
+  CI_ALLOW_SUPPRESSIONS: '0'               # 0 = disallow (default); 1 = allow suppressions across the board
+
+  # File globs considered “suppression configs”. Steps will fail if any are found AND suppressions are disallowed.
+  # (Tune this list to your org; these are common places teams relax rules.)
+  SUPPRESSION_CONFIG_GLOBS: >-
+    .flake8
+    .ruff.toml
+    ruff.toml
+    setup.cfg
+    pyproject.toml
+    .pylintrc
+    mypy.ini
+    .bandit
+    bandit.yml
+    bandit.yaml
+    .coveragerc
+    pytest.ini
+    .markdownlint.yml
+    .markdownlint.json
+    lychee.toml
+    PSScriptAnalyzerSettings.psd1
+    Pester.psd1
+    ps-rule.yml
+    ps-rule.yaml
+    .psrule/**
+    .editorconfig
+
+  # Lines/keys INSIDE the above files that typically weaken gates (we’ll grep for these).
+  # Keep this strict by default; comment out keys you decide are acceptable.
+  SUPPRESSION_CFG_LINE_REGEX: >-
+    (?i)\b(ignore|extend-ignore|per-file-ignores|skip|exclude|omit|filterwarnings\s*=\s*ignore|
+    addopts\s*=\s*.*-W\s*ignore|disable|suppress|skips\s*:|exclude_paths|exclude_rules|
+    ignore-?vulnerab|ignore-?cve|ignore-?severity|ignore-?unfixed)
+
+  # Inline suppression tokens to scan for in source files (Python, PowerShell, Markdown, etc.).
+  # These are the usual “turn off rule here” markers.
+  SUPPRESSION_INLINE_REGEX: >-
+    (?i)(#\s*noqa\b|#\s*nosec\b|#\s*pylint:\s*disable|pragma:\s*no\s*cover|
+    warnings\.filterwarnings\(\s*["']ignore|filterwarnings\s*=\s*ignore|
+    \[Diagnostics\.CodeAnalysis\.SuppressMessage|#\s*skipcq\b|#\s*PSRuleSuppress\b|
+    -Skip\b|#\s*markdownlint-disable|<!--\s*markdownlint-disable.*-->)
+
+  # Which files to scan for INLINE tokens (space/newline-separated globs; tune as needed).
+  SUPPRESSION_INLINE_GLOBS: >-
+    **/*.py
+    **/*.ps1
+    **/*.psm1
+    **/*.psd1
+    **/*.md
+    **/*.yaml
+    **/*.yml
+    **/*.toml
+    **/*.cfg
+    **/*.ini
+
+  # Where to write a quick report (steps can cat/annotate this on failure).
+  SUPPRESSION_REPORT: 'suppression-report.txt'
+  
 
 jobs:
   # ────────────────────────────────────────────────────────────────────────────
