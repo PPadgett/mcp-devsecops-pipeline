@@ -178,7 +178,7 @@ jobs:
         run: |
           mkdir -p docs/python
           # Add more roots if you have multiple packages/modules:
-          pdoc -d markdown -o docs/python mcp_server
+          PYTHONPATH=. pdoc -d markdown -o docs/python mcp_server
           find docs/python -name '*.md' | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
 
       # coverage must be the last step in this language job (as requested)
