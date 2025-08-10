@@ -1,2 +1,0 @@
--P windows-latest=nanoserver-dotnet-pwsh
--P ubuntu-latest=catthehacker/ubuntu:act-latest
