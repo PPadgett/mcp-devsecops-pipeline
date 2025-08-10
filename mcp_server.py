@@ -1569,10 +1569,14 @@ class UniversalCompletenessMCPServer:
                 # Simple met check based on keywords/name
                 name_lower = req_name.lower()
                 has_component = any(
-                    name_lower in (comp or "").lower() or (comp or "").lower() in name_lower
+                    name_lower in (comp or "").lower()
+                    or (comp or "").lower() in name_lower
                     for comp in implemented_components
                 )
-                has_desc = isinstance(content_description, str) and name_lower in content_description.lower()
+                has_desc = (
+                    isinstance(content_description, str)
+                    and name_lower in content_description.lower()
+                )
                 requirement_met = bool(has_component or has_desc)
 
                 if requirement_met:
