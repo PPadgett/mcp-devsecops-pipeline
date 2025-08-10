@@ -1,88 +1,486 @@
+# =============================================================================
+# CI PIPELINE — Python + PowerShell + Docs-as-Code + Security + BDD + Perf + SBOM + DAST
+# -----------------------------------------------------------------------------
+# HELP / HOW TO RUN
+# - GitHub: triggers on push, pull_request, or manual dispatch.
+# - Local with nektos/act (Windows + Nano Server for the PS job):
+#     act -P windows-latest=nanoserver-dotnet-pwsh -P ubuntu-latest=catthehacker/ubuntu:act-latest
+#   NOTE: ensure Docker is in **Windows containers** mode for the Windows job.
+#
+# STRICT MODE (no skips):
+# - Every stage must run and pass. Missing files/tests/docs = failure.
+#
+# REQUIRED REPO CONTENTS:
+# - Python: requirements.txt, tests/, tests/pytest.ini
+# - PowerShell: at least one *.Tests.ps1
+# - Integration: infra/test-compose.yml, tests/integration/api_smoke.py, tests/integration/Invoke-ApiSmoke.ps1
+# - BDD: tests/bdd/*.feature (Python) and/or tests/bdd/*.ps1 (Pester G/W/T)
+#
+# REQUIRED ENV / SECRETS:
+# - MCP_BASE_URL (DAST target) — job fails if not set.
+#
+# BEST PRACTICES APPLIED:
+# - Minimal permissions, concurrency cancel, job timeouts, major-version pins
+# - Deterministic shells, caching, artifacts, strict gates, docs-as-code
+# =============================================================================
+
 name: CI
 
 on:
   push:
   pull_request:
+  workflow_dispatch: {}  # allow manual runs
+
+# least privilege for default GITHUB_TOKEN
+permissions:
+  contents: read
+
+# cancel in-flight pipeline on the same ref when new commits arrive
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# default shell; Windows jobs override to pwsh
+defaults:
+  run:
+    shell: bash
+
+env:
+  # quality budgets (edit to fit your org standards)
+  COV_MIN: '60'                  # Python coverage threshold (percent)
+  PS_COV_MIN: '70'               # PowerShell coverage threshold (percent)
+  PY_BENCH_MAX_SLOWDOWN: '1.10'  # e.g., allow ≤10% slowdown vs baseline
+  PS_MAX_MS: '1500'              # per-script perf budget in milliseconds
+
+  # DAST target — must be set (DAST stage enforces)
+  MCP_BASE_URL: ''
 
 jobs:
-  python:
-    name: Python Lint and Tests
+  # ────────────────────────────────────────────────────────────────────────────
+  # 0) SECRET SCANNING — fail fast on any discovered credential
+  # ────────────────────────────────────────────────────────────────────────────
+  secrets:
+    name: Secret Leak Scan (Gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - name: Run Gitleaks
+        # Pin major; for maximum supply-chain hardening, pin to a commit SHA.
+        uses: gitleaks/gitleaks-action@v2
         with:
-          fetch-depth: 0
+          args: detect --source . --redact
 
-      - name: Secret scan (Gitleaks)
-        if: ${{ env.ACT != 'true' }}
+  # ────────────────────────────────────────────────────────────────────────────
+  # 1) SECURITY — dependency pinning + SAST/SCA (Python/MCP)
+  # ────────────────────────────────────────────────────────────────────────────
+  security:
+    name: Security Pins & SAST/SCA
+    runs-on: ubuntu-latest
+    needs: [secrets]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Strict pinning: every non-empty, non-commented line must be ==<version>
+      - name: Verify dependency pins (requirements.txt)
         run: |
-          set -e
-          if ! command -v curl >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y curl; fi
-          if ! command -v tar >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y tar; fi
-          GL_VERSION=8.18.4
-          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz
-          tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks detect --source . --no-git --redact
+          test -f requirements.txt || (echo "::error::requirements.txt missing"; exit 1)
+          awk 'BEGIN{e=0} /^[[:space:]]*#/ {next} /^[[:space:]]*$/ {next} !/==[0-9]/ {print "::error::Unpinned dep: "$0; e=1} END{exit e}' requirements.txt
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
 
-      - name: Install dependencies
+      - name: Install security tools
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install safety
-          npm i -g markdownlint-cli@0.39.0 || true
+          pip install bandit safety pip-audit
 
-      - name: Fast Python syntax check
-        run: python scripts/check_python_syntax.py
-
-      - name: Lint (flake8 - errors only)
-        run: flake8 mcp_server.py tests/ --count --select=E9,F63,F7,F82 --show-source --statistics
-
-      - name: Style check (flake8)
-        run: flake8 mcp_server.py tests/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-
-      - name: Security scan (bandit)
+      - name: Bandit (SAST) on MCP
         run: bandit -q -r mcp_server.py
 
-      - name: Dependency audit (safety)
-        run: safety check -r requirements.txt || true
+      - name: Safety (SCA) on requirements
+        run: safety check -r requirements.txt
 
-      - name: Docs lint (markdownlint)
-        run: |
-          markdownlint "**/*.md" --ignore ".pytest_cache/**" || true
+      - name: pip-audit (environment)
+        run: pip-audit
 
-      - name: Run tests (pytest)
-        run: pytest -c tests/pytest.ini -v --cov=mcp_server --cov-report=term-missing
-
-  powershell:
-    name: PowerShell Lint and Syntax
-    runs-on: windows-latest
+  # ────────────────────────────────────────────────────────────────────────────
+  # 2) PYTHON — lint, format, type, generate docs-as-code (Markdown), then coverage
+  # ────────────────────────────────────────────────────────────────────────────
+  python:
+    name: Python Lint, Type, Docs-as-Code, Coverage
+    runs-on: ubuntu-latest
+    needs: [security]
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # full history helps some tools
 
-      - name: Install PSScriptAnalyzer
-        shell: pwsh
-        run: Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+      # cache pip downloads to speed up repeated runs
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: pip-${{ runner.os }}-
 
-      - name: Fast PowerShell syntax check
-        shell: pwsh
-        run: pwsh -File scripts/check_powershell_syntax.ps1
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
 
-      - name: PowerShell lint (Invoke-ScriptAnalyzer)
-        shell: pwsh
+      - name: Install deps & tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install flake8 bandit safety pytest pytest-cov mypy ruff black pdoc
+
+      - name: Assert tests exist
+        run: test -d tests && ls tests | grep -E '.py$|.ini|.cfg' >/dev/null
+
+      - name: Fast Python syntax check (AST)
+        run: |
+          python - <<'PY'
+          import os, ast, sys
+          EXCLUDE={'.git','.github','.venv','venv','__pycache__','.pytest_cache','htmlcov','node_modules','docs/python'}
+          errs=[]
+          for root, dirs, files in os.walk('.'):
+              dirs[:]=[d for d in dirs if d not in EXCLUDE]
+              for f in files:
+                  if f.endswith('.py'):
+                      p=os.path.join(root,f)
+                      try: ast.parse(open(p,'rb').read(), p)
+                      except SyntaxError as e: errs.append(f"{p}:{e.lineno}:{getattr(e,'offset',0)} {e.msg}")
+          if errs:
+              print('Python syntax errors:\n - ' + '\n - '.join(errs)); sys.exit(1)
+          print('Python syntax OK')
+          PY
+
+      - name: Format check (black)
+        run: black --check .
+
+      - name: Lint (ruff + flake8)
+        run: |
+          ruff check .
+          flake8 mcp_server.py tests/ --count --max-complexity=10 --max-line-length=127 --statistics
+
+      - name: Type check (mypy)
+        run: mypy mcp_server.py
+
+      # ----- DOCS-AS-CODE (Python) — generate Markdown from code before coverage -----
+      - name: Generate Python docs (pdoc → Markdown)
+        run: |
+          mkdir -p docs/python
+          # Add more roots if you have multiple packages/modules:
+          pdoc --output-format markdown --output-dir docs/python mcp_server
+          find docs/python -name '*.md' | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
+
+      # coverage must be the last step in this language job (as requested)
+      - name: Tests (pytest + coverage gate)
+        run: |
+          python -m pytest -c tests/pytest.ini -v --cov=mcp_server --cov-report=term-missing --cov-fail-under=$COV_MIN
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 3) POWERSHELL — lint, security rules, generate docs-as-code (Markdown), then coverage
+  # ────────────────────────────────────────────────────────────────────────────
+  powershell:
+    # Under nektos/act, map windows-latest → nanoserver-dotnet-pwsh (help header above)
+    name: PowerShell Lint, Security Rules, Docs-as-Code, Coverage
+    runs-on: windows-latest
+    needs: [security]
+    timeout-minutes: 25
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+
+      # cache commonly used modules to speed up CI
+      - uses: actions/cache@v4
+        with:
+          path: C:\Users\runneradmin\Documents\PowerShell\Modules
+          key: psmodules-${{ runner.os }}-${{ hashFiles('**/*.psd1') }}
+          restore-keys: psmodules-${{ runner.os }}-
+
+      - name: Prep NuGet + PSGallery
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser
+
+      - name: Install analyzers & rules (PSScriptAnalyzer, Pester, PSRule, PlatyPS)
+        run: |
+          Install-Module PowerShellGet -RequiredVersion 2.2.5 -Force -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          Install-Module Pester -Scope CurrentUser -Force
+          Install-Module PSRule.Rules.Coding -Scope CurrentUser -Force
+          Install-Module PSRule.Rules.Security -Scope CurrentUser -Force
+          Install-Module PlatyPS -Scope CurrentUser -Force   # for Markdown help
+
+      - name: Enforce strict mode defaults
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+      - name: Assert PS tests exist (*.Tests.ps1)
+        run: |
+          if (-not (Get-ChildItem -Recurse -Filter *.Tests.ps1)) { throw "No PowerShell tests found (*.Tests.ps1)"; }
+
+      - name: Syntax check (PSParser)
+        run: |
+          $failed = $false
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            $se = $null
+            [System.Management.Automation.PSParser]::Tokenize((Get-Content $_ -Raw), [ref]$se) > $null
+            if ($se) { $failed=$true; $se | ForEach-Object { Write-Host "::error::Syntax error in $($_.File):$($_.StartLine) - $($_.Message)" } }
+          }
+          if ($failed) { throw "PowerShell syntax check failed." }
+
+      - name: Lint (PSScriptAnalyzer)
         run: Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning -ReportSummary
 
-      - name: Run Pester tests (if present)
-        shell: pwsh
+      - name: Security rules (PSRule)
+        run: Invoke-PSRule -InputPath . -Outcome Fail,Error,Warn
+
+      # ----- DOCS-AS-CODE (PowerShell) — generate Markdown from modules/scripts before coverage -----
+      - name: Generate PowerShell docs (PlatyPS → Markdown)
         run: |
-          if (Get-ChildItem -Recurse -Filter *.Tests.ps1) {
-            Invoke-Pester -CI
+          New-Item -ItemType Directory -Force -Path docs\powershell | Out-Null
+
+          # Prefer modules (*.psd1). Generate per-module help if present.
+          $modules = Get-ChildItem -Recurse -Filter *.psd1
+          if ($modules) {
+            foreach ($m in $modules) {
+              $modPath = $m.FullName
+              $modName = (Split-Path $modPath -LeafBase)
+              Import-Module $modPath -Force
+              $out = Join-Path docs\powershell $modName
+              New-Item -ItemType Directory -Force -Path $out | Out-Null
+              New-MarkdownHelp -Module $modName -OutputFolder $out -Force
+            }
           } else {
-            Write-Host 'No Pester tests found.'
+            # No modules: dot-source scripts to expose functions, then export help for discovered functions.
+            $scripts = Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' }
+            foreach ($s in $scripts) { . $s.FullName }
+            $cmds = Get-Command -CommandType Function | Select-Object -ExpandProperty Name -Unique
+            if (-not $cmds) { throw "No PowerShell commands found to document (ensure functions with comment-based help are defined)"; }
+            New-MarkdownHelp -Command $cmds -OutputFolder docs\powershell\scripts -Force
           }
+
+          # Fail if nothing produced
+          if (-not (Get-ChildItem -Recurse -Path docs\powershell -Filter *.md)) {
+            throw "No PowerShell docs were generated"
+          }
+
+      # coverage must be the last step in this language job (as requested)
+      - name: Pester coverage (enforce PS_COV_MIN)
+        run: |
+          $cfg = New-PesterConfiguration
+          $cfg.Run.Path = '.'
+          $cfg.Run.Exit = $true
+          $cfg.Run.Throw = $true
+          $cfg.Run.PassThru = $true
+          $cfg.CodeCoverage.Enabled = $true
+          $cfg.CodeCoverage.Path = @('.')            # include all scripts/modules
+          $cfg.CodeCoverage.OutputFormat = 'JaCoCo'
+          $cfg.CodeCoverage.OutputPath = 'coverage.xml'
+          $res = Invoke-Pester -Configuration $cfg
+          if (-not (Test-Path coverage.xml)) { throw "coverage.xml missing" }
+          [xml]$doc = Get-Content coverage.xml
+          $counters = $doc.GetElementsByTagName('counter') | Where-Object { $_.type -eq 'LINE' }
+          if (-not $counters) { throw "No LINE counters found in coverage.xml" }
+          $missed = 0; $covered = 0
+          foreach ($c in $counters) { $missed += [int]$c.missed; $covered += [int]$c.covered }
+          $total = $missed + $covered
+          $pct = if ($total -gt 0) { [math]::Round(($covered / $total) * 100, 2) } else { 0 }
+          Write-Host ("PowerShell coverage: {0}% (covered={1}, missed={2})" -f $pct, $covered, $missed)
+          if ($pct -lt [decimal]$env:PS_COV_MIN) { throw "PowerShell coverage ${pct}% is below target $env:PS_COV_MIN%" }
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 4) INTEGRATION TESTS — start deps via compose; run Python + PS smokes
+  # ────────────────────────────────────────────────────────────────────────────
+  integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: [python, powershell]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert compose file exists
+        run: test -f infra/test-compose.yml
+      - name: Start dependencies (compose)
+        run: docker compose -f infra/test-compose.yml up -d
+      - name: Assert Python integration tests exist
+        run: test -f tests/integration/api_smoke.py
+      - name: Python API smoke
+        run: |
+          python -m pip install --upgrade pip requests
+          python tests/integration/api_smoke.py
+      - name: Assert PS integration tests exist
+        run: test -f tests/integration/Invoke-ApiSmoke.ps1
+      - name: PowerShell API smoke
+        shell: pwsh
+        run: ./tests/integration/Invoke-ApiSmoke.ps1
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 5) BDD — Python (pytest-bdd) and PowerShell (Pester Given/When/Then)
+  # ────────────────────────────────────────────────────────────────────────────
+  bdd_python:
+    name: BDD (Python)
+    runs-on: ubuntu-latest
+    needs: [python]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install pytest-bdd
+        run: pip install pytest pytest-bdd
+      - name: Assert BDD features exist
+        run: test -d tests/bdd && ls tests/bdd/*.feature >/dev/null
+      - name: Run feature specs
+        run: pytest -q tests/bdd
+
+  bdd_powershell:
+    name: BDD (PowerShell with Pester)
+    runs-on: windows-latest
+    needs: [powershell]
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure Pester is installed
+        run: Install-Module Pester -Scope CurrentUser -Force
+      - name: Assert PS BDD specs exist
+        run: |
+          if (-not (Test-Path tests\bdd)) { throw "tests\\bdd missing" }
+          if (-not (Get-ChildItem tests\bdd -Filter *.ps1)) { throw "No PS BDD spec scripts in tests\\bdd" }
+      - name: Run Given-When-Then specs
+        run: Invoke-Pester -CI -Script tests\bdd
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 6) PERFORMANCE — Python microbenchmarks w/ baseline artifact
+  # ────────────────────────────────────────────────────────────────────────────
+  perf_python:
+    name: Performance (Python)
+    runs-on: ubuntu-latest
+    needs: [python]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install benchmark deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-benchmark
+          python - <<'PY'
+          import os,sys
+          sys.exit(0) if os.path.isdir('tests/benchmarks') else sys.exit("tests/benchmarks missing")
+          PY
+      - name: Run microbenchmarks (regression guard)
+        run: |
+          mkdir -p .bench
+          BASELINE_OPT=""
+          if [ -f .bench/last.json ]; then BASELINE_OPT="--benchmark-compare --benchmark-compare-fail=${PY_BENCH_MAX_SLOWDOWN}"; fi
+          pytest -q tests/benchmarks -k "not slow" --benchmark-json=.bench/current.json $BASELINE_OPT
+      - name: Upload bench baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: py-bench
+          path: .bench/current.json
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 7) PERFORMANCE — PowerShell execution SLA across scripts
+  # ────────────────────────────────────────────────────────────────────────────
+  perf_powershell:
+    name: Performance (PowerShell)
+    runs-on: windows-latest
+    needs: [powershell]
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert PS scripts exist
+        run: |
+          if (-not (Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' })) { throw "No PS scripts to time"; }
+      - name: Time critical scripts
+        run: |
+          $Budget = [int]$env:PS_MAX_MS
+          $Targets = @(Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' })
+          $violations = @()
+          foreach ($t in $Targets) {
+            $elapsed = (Measure-Command { pwsh -NoProfile -File $t.FullName -WhatIf }).TotalMilliseconds
+            "{0} -> {1} ms" -f $t.FullName, [int]$elapsed
+            if ($elapsed -gt $Budget) { $violations += "$($t.FullName) took $([int]$elapsed) ms (> $Budget ms)" }
+          }
+          if ($violations.Count) {
+            $violations | ForEach-Object { Write-Host "::error::$_" }
+            throw "PowerShell performance budget exceeded"
+          }
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 8) DOCS-AS-CODE QUALITY — lint, style, and link validation (runs after docs generation)
+  # ────────────────────────────────────────────────────────────────────────────
+  docs:
+    name: Markdown Standards & Links
+    runs-on: ubuntu-latest
+    needs: [secrets, python, powershell]  # ensure generated docs exist before linting
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm i -g markdownlint-cli@0.39.0 write-good
+      - name: Lint Markdown (structure rules)
+        run: markdownlint "**/*.md" --ignore "node_modules/**"
+      - name: Style (prose clarity)
+        run: npx --yes write-good **/*.md
+      - name: Link check (lychee)
+        # Pin major; pin to a commit SHA for maximum supply-chain control.
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --verbose --no-progress --accept 200,206,429
+            --exclude-mail
+            "**/*.md"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 9) SUPPLY CHAIN — SBOM (CycloneDX) + Trivy repo scan (CRITICAL/HIGH = fail)
+  # ────────────────────────────────────────────────────────────────────────────
+  supplychain:
+    name: SBOM & Vulnerability Scan
+    runs-on: ubuntu-latest
+    needs: [security]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: SBOM (CycloneDX for Python)
+        run: |
+          python -m pip install --upgrade pip pipx
+          pipx install cyclonedx-bom
+          cyclonedx-bom -o sbom.json
+      - name: Scan workspace (Trivy)
+        # Pin to a stable version/commit internally; using "v0" major is functional.
+        uses: aquasecurity/trivy-action@v0
+        with:
+          scan-type: 'fs'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 10) DAST — ZAP baseline scan (must have MCP_BASE_URL)
+  # ────────────────────────────────────────────────────────────────────────────
+  dast:
+    name: Dynamic Security (ZAP Baseline)
+    runs-on: ubuntu-latest
+    needs: [python]
+    timeout-minutes: 30
+    steps:
+      - name: Ensure MCP_BASE_URL is set
+        run: |
+          test -n "${MCP_BASE_URL}" || (echo "::error::MCP_BASE_URL must be set for DAST"; exit 1)
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: ${{ env.MCP_BASE_URL }}
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a'  # aggressive passive scan
