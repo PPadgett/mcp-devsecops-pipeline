@@ -132,7 +132,12 @@ async def main() -> None:
     # stdio_server yields (read_stream, write_stream)
     async with stdio_server() as (read_stream, write_stream):
         logger.info("Server running on stdio (awaiting client)")
-        await server.run(read_stream, write_stream, initialization_options={})
+        await server.run(
+            read_stream,
+            write_stream,
+            initialization_options={},
+            raise_exceptions=True,
+        )
 
 
 if __name__ == "__main__":
