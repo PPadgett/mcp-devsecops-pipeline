@@ -1223,9 +1223,9 @@ class UniversalCompletenessKnowledgeBase:
 
         if "requirements" not in requirements:
             # For unknown types, use basic validation
-            score = len(implemented_components) * 25  # 25 points per component
+            score: int = len(implemented_components) * 25  # 25 points per component
             is_complete = score >= 75
-            missing_components = (
+            missing_components_basic = (
                 ["validation", "documentation", "testing", "security"]
                 if not is_complete
                 else []
@@ -1234,7 +1234,7 @@ class UniversalCompletenessKnowledgeBase:
             return {
                 "is_complete": is_complete,
                 "score": min(score, 100),
-                "missing_components": missing_components,
+                "missing_components": missing_components_basic,
                 "implemented_components": implemented_components,
             }
 
