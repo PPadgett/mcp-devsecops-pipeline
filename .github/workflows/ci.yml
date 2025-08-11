@@ -834,9 +834,20 @@ jobs:
 
       # SBOM generation (CycloneDX) via Syft Docker — produces ${SBOM_OUTPUT} without Python warnings
       - name: SBOM (Syft → CycloneDX JSON via Docker)
+        if: ${{ env.ACT != 'true' }}
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD:/repo" anchore/syft:latest -q /repo -o cyclonedx-json > "${SBOM_OUTPUT}"
+          test -s "${SBOM_OUTPUT}" || (echo "::error::SBOM file is empty"; exit 1)
+
+      # Alternative SBOM generation for act environment (no Docker)
+      - name: SBOM (Alternative Python-based)
+        if: ${{ env.ACT == 'true' }}
+        run: |
+          set -euo pipefail
+          python scripts/generate_sbom_alternative.py
+          # Copy the alternative SBOM to the expected location
+          cp sbom-alternative.json "${SBOM_OUTPUT}"
           test -s "${SBOM_OUTPUT}" || (echo "::error::SBOM file is empty"; exit 1)
 
       # Trivy via Docker (universal — works in GitHub and under act)
@@ -866,11 +877,19 @@ jobs:
         run: |
           test -n "${MCP_BASE_URL}" || (echo "::error::MCP_BASE_URL must be set for DAST"; exit 1)
       - name: ZAP baseline scan
+        if: ${{ env.ACT != 'true' }}
         uses: zaproxy/action-baseline@v0.14.0
         with:
           target: ${{ env.MCP_BASE_URL }}
           rules_file_name: ${{ env.ZAP_RULES_FILE }}
           cmd_options: ${{ env.ZAP_ARGS }}
+
+      - name: Alternative DAST scan
+        if: ${{ env.ACT == 'true' }}
+        run: |
+          set -euo pipefail
+          python scripts/dast_alternative.py
+          echo "Alternative DAST scan completed successfully"
 
   # ────────────────────────────────────────────────────────────────────────────
   # FINAL GATE — when soft mode is ON, run everything, then decide pass/fail

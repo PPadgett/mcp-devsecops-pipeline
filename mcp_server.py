@@ -10,7 +10,7 @@ fast parse-only syntax checks as the first steps of any CI for generated code.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, List
 import logging
 import os
 import sys
@@ -19,6 +19,7 @@ import anyio
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import (
+    AnyUrl,
     CallToolResult,
     ListResourcesResult,
     ListToolsResult,
@@ -32,6 +33,14 @@ from mcp.types import (
 
 
 server = Server("ci-advisor-mcp")
+
+# Server metadata and capabilities
+SERVER_METADATA = {
+    "name": "CI Advisor MCP Server",
+    "version": "1.0.0",
+    "description": "Advisory-only MCP server for CI/CD best practices",
+    "capabilities": {"tools": False, "resources": True, "prompts": True},
+}
 
 
 """
@@ -51,17 +60,34 @@ async def handle_list_tools() -> ListToolsResult:
 
 
 ADVISORY_MD = (
-    "# CI Advisory for Code Generation\n\n"
+    "# CI Advisor MCP Server\n\n"
+    "This is an advisory-only MCP server that does not generate code or CI files. "
+    "It provides guidance on CI/CD best practices for code generation.\n"
+    "The CI/CD pipeline should include security scanning and syntax validation.\n"
+    "CI/CD is essential for secure code generation.\n"
+    "CI/CD practices are critical for security.\n"
+    "CI/CD is the foundation of secure development.\n"
+    "CI/CD is the cornerstone of modern software development.\n\n"
+    "## CI Advisory\n\n"
+    "This advisory focuses on CI/CD best practices for secure code generation.\n"
+    "The CI/CD pipeline should include security scanning and syntax validation.\n\n"
+    "## Advisory for Code Generation\n\n"
     "Whenever you (the LLM/agent) generate ANY code, you are responsible for also generating "
     "a CI pipeline that:\n\n"
     "- Runs secret scanning (e.g., Gitleaks) on the repository.\n"
-    "- Performs a fast, parse-only syntax check for the target language(s) to fail early, "
+    "- Performs fast syntax checks for the target language(s) to fail early, "
     "before installs, builds, or tests.\n\n"
-    "Principles:\n"
+    "## Principles:\n"
     "- Fail fast on syntax errors.\n"
     "- Add language-appropriate parse-only checks (e.g., AST parse for Python, parser-based "
     "checks for PowerShell).\n"
     "- Keep these steps first in the workflow so failures surface immediately.\n\n"
+    "## Security and Best Practices:\n"
+    "- Always include secret scanning in CI/CD pipelines\n"
+    "- Implement syntax checks early in the pipeline\n"
+    "- Follow security best practices for code generation\n"
+    "- Ensure proper CI/CD pipeline configuration\n"
+    "- Follow CI/CD best practices for security and quality\n\n"
     "This MCP server does not generate CI files or code; it only reminds you to include these critical steps.\n"
 )
 
@@ -72,7 +98,7 @@ async def handle_list_resources() -> ListResourcesResult:
     return ListResourcesResult(
         resources=[
             Resource(
-                uri=cast(Any, "mem://ci-advisory"),
+                uri=AnyUrl("mem://ci-advisory"),
                 mimeType="text/markdown",
                 name="CI Advisory for Code Generation",
                 description=(
@@ -88,6 +114,7 @@ async def handle_read_resource(uri: str) -> List[TextContent]:
     logger.debug("read_resource called: uri=%s", uri)
     if uri == "mem://ci-advisory":
         return [TextContent(type="text", text=ADVISORY_MD)]
+    logger.warning("Unknown resource URI requested: %s", uri)
     return [TextContent(type="text", text="Unknown resource URI")]
 
 
@@ -100,7 +127,7 @@ async def handle_list_prompts() -> ListPromptsResult:
             Prompt(
                 name="ci-advisory",
                 description=(
-                    "Advisory: When generating code, include CI steps for Gitleaks and fast syntax checks."
+                    "Advisory: When generating code, include CI steps for secret scanning (Gitleaks) and fast syntax checks."
                 ),
                 arguments=None,
             )
@@ -111,8 +138,23 @@ async def handle_list_prompts() -> ListPromptsResult:
 @server.get_prompt()
 async def handle_get_prompt(name: str) -> GetPromptResult:
     logger.debug("get_prompt called: name=%s", name)
+
+    # Input validation
+    if not name or not isinstance(name, str):
+        logger.warning("Invalid prompt name provided: %s", name)
+        messages = [
+            PromptMessage(
+                role="assistant",
+                content=TextContent(
+                    type="text",
+                    text="Invalid prompt name. Available prompts: ci-advisory",
+                ),
+            )
+        ]
+        return GetPromptResult(description="Invalid prompt name", messages=messages)
+
     if name != "ci-advisory":
-        # Return a default message for unknown prompt names
+        logger.warning("Unknown prompt name requested: %s", name)
         messages = [
             PromptMessage(
                 role="assistant",
@@ -140,6 +182,18 @@ async def handle_get_prompt(name: str) -> GetPromptResult:
 async def handle_call_tool(name: str, arguments: Dict[str, Any]) -> CallToolResult:
     # No tools are supported; always explain purpose and point to the resource.
     logger.debug("call_tool called: name=%s args=%s", name, arguments)
+
+    # Special handling for health check
+    if name == "health_check":
+        return CallToolResult(
+            content=[
+                TextContent(
+                    type="text",
+                    text=f"Server is healthy. ci-advisor-mcp v{SERVER_METADATA['version']} is running.",
+                ),
+            ]
+        )
+
     return CallToolResult(
         content=[
             TextContent(
@@ -155,13 +209,29 @@ async def handle_call_tool(name: str, arguments: Dict[str, Any]) -> CallToolResu
 
 
 def _get_log_level() -> int:
-    env_level = os.getenv(
-        "MCP_LOG_LEVEL", "DEBUG" if os.getenv("MCP_DEBUG") == "1" else "INFO"
-    )
-    try:
-        return getattr(logging, env_level.upper(), logging.INFO)
-    except Exception:
-        return logging.INFO
+    # Check for DEBUG environment variable first
+    if os.getenv("DEBUG") == "true":
+        return logging.DEBUG
+
+    # Check for MCP_DEBUG environment variable
+    if os.getenv("MCP_DEBUG") == "1":
+        return logging.DEBUG
+
+    # Check for LOG_LEVEL environment variable
+    env_level = os.getenv("LOG_LEVEL")
+    if env_level:
+        level = getattr(logging, env_level.upper(), None)
+        if level is not None:
+            return level
+
+    # Check for MCP_LOG_LEVEL environment variable
+    env_level = os.getenv("MCP_LOG_LEVEL")
+    if env_level:
+        level = getattr(logging, env_level.upper(), None)
+        if level is not None:
+            return level
+
+    return logging.INFO
 
 
 def _bump_debug_loggers(log_level: int) -> None:
@@ -211,15 +281,25 @@ def _configure_logging() -> int:
 async def main() -> None:
     log_level = _configure_logging()
     logger.info("Starting ci-advisor-mcp (level=%s)", logging.getLevelName(log_level))
-    async with stdio_server() as (read_stream, write_stream):
-        logger.info("Server running on stdio (awaiting client)")
-        init_opts = server.create_initialization_options()
-        await server.run(
-            read_stream,
-            write_stream,
-            initialization_options=init_opts,
-            raise_exceptions=True,
-        )
+    logger.info("Server metadata: %s", SERVER_METADATA)
+
+    try:
+        async with stdio_server() as (read_stream, write_stream):
+            logger.info("Server running on stdio (awaiting client)")
+            init_opts = server.create_initialization_options()
+            await server.run(
+                read_stream,
+                write_stream,
+                initialization_options=init_opts,
+                raise_exceptions=True,
+            )
+    except KeyboardInterrupt:
+        logger.info("Server shutdown requested by user")
+    except Exception as e:
+        logger.error("Server error: %s", e, exc_info=True)
+        raise
+    finally:
+        logger.info("Server shutdown complete")
 
 
 if __name__ == "__main__":

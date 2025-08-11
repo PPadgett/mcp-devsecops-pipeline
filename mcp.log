@@ -10,3 +10,226 @@
 2025-08-10 01:52:50,800 DEBUG mcp.server.lowlevel.server: Dispatching request of type ListToolsRequest
 2025-08-10 01:52:50,800 DEBUG ci-advisor-mcp: list_tools called
 2025-08-10 01:52:51,934 DEBUG asyncio: Close <ProactorEventLoop running=False closed=False debug=True>
+2025-08-10 20:43:03,598 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 20:43:03,598 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 20:43:03,598 INFO ci-advisor-mcp: Server metadata: {'name': 'CI Advisor MCP Server', 'version': '1.0.0', 'description': 'Advisory-only MCP server for CI/CD best practices', 'capabilities': {'tools': False, 'resources': True, 'prompts': True}}
+2025-08-10 20:43:03,664 INFO ci-advisor-mcp: Server running on stdio (awaiting client)
+2025-08-10 20:43:03,709 WARNING asyncio: Executing <Task pending name='__main__.main' coro=<main() running at C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py:2298> cb=[_run_until_complete_cb() at C:\Python313\Lib\asyncio\base_events.py:181] created at C:\Python313\Lib\asyncio\runners.py:100> took 0.112 seconds
+2025-08-10 20:43:03,868 DEBUG mcp.server.lowlevel.server: Received message: root=InitializedNotification(method='notifications/initialized', params=None, jsonrpc='2.0')
+2025-08-10 20:43:03,871 DEBUG mcp.server.lowlevel.server: Received message: <mcp.shared.session.RequestResponder object at 0x000001FD7BBEF890>
+2025-08-10 20:43:03,872 INFO mcp.server.lowlevel.server: Processing request of type ListToolsRequest
+2025-08-10 20:43:03,873 DEBUG mcp.server.lowlevel.server: Dispatching request of type ListToolsRequest
+2025-08-10 20:43:03,873 DEBUG ci-advisor-mcp: list_tools called
+2025-08-10 20:43:26,192 ERROR ci-advisor-mcp: Server error: unhandled errors in a TaskGroup (1 sub-exception)
+  + Exception Group Traceback (most recent call last):
+  |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 257, in main
+  |     async with stdio_server() as (read_stream, write_stream):
+  |                ~~~~~~~~~~~~^^
+  |   File "C:\Python313\Lib\contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 85, in stdio_server
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 88, in stdio_server
+    |     yield read_stream, write_stream
+    |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 260, in main
+    |     await server.run(
+    |     ...<4 lines>...
+    |     )
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 574, in run
+    |     async with AsyncExitStack() as stack:
+    |                ~~~~~~~~~~~~~~^^
+    |   File "C:\Python313\Lib\contextlib.py", line 768, in __aexit__
+    |     raise exc
+    |   File "C:\Python313\Lib\contextlib.py", line 751, in __aexit__
+    |     cb_suppress = await cb(*exc_details)
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\shared\session.py", line 218, in __aexit__
+    |     return await self._task_group.__aexit__(exc_type, exc_val, exc_tb)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+    |     raise BaseExceptionGroup(
+    |         "unhandled errors in a TaskGroup", self._exceptions
+    |     ) from None
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Exception Group Traceback (most recent call last):
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 585, in run
+      |     async with anyio.create_task_group() as tg:
+      |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+      |     raise BaseExceptionGroup(
+      |         "unhandled errors in a TaskGroup", self._exceptions
+      |     ) from None
+      | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+      +-+---------------- 1 ----------------
+        | Traceback (most recent call last):
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 609, in _handle_message
+        |     await self._handle_request(message, req, session, lifespan_context, raise_exceptions)
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 657, in _handle_request
+        |     raise err
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 646, in _handle_request
+        |     response = await handler(req)
+        |                ^^^^^^^^^^^^^^^^^^
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 392, in handler
+        |     self._tool_cache[tool.name] = tool
+        |                      ^^^^^^^^^
+        | AttributeError: 'tuple' object has no attribute 'name'
+        +------------------------------------
+2025-08-10 20:43:26,199 INFO ci-advisor-mcp: Server shutdown complete
+2025-08-10 20:43:26,204 DEBUG asyncio: Close <ProactorEventLoop running=False closed=False debug=True>
+2025-08-10 20:48:45,793 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 20:48:45,793 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 20:48:45,794 INFO ci-advisor-mcp: Server metadata: {'name': 'CI Advisor MCP Server', 'version': '1.0.0', 'description': 'Advisory-only MCP server for CI/CD best practices', 'capabilities': {'tools': False, 'resources': True, 'prompts': True}}
+2025-08-10 20:48:45,798 INFO ci-advisor-mcp: Server running on stdio (awaiting client)
+2025-08-10 20:48:45,830 DEBUG mcp.server.lowlevel.server: Received message: root=InitializedNotification(method='notifications/initialized', params=None, jsonrpc='2.0')
+2025-08-10 20:48:46,212 DEBUG mcp.server.lowlevel.server: Received message: <mcp.shared.session.RequestResponder object at 0x000001693CBAF890>
+2025-08-10 20:48:46,214 INFO mcp.server.lowlevel.server: Processing request of type ListToolsRequest
+2025-08-10 20:48:46,214 DEBUG mcp.server.lowlevel.server: Dispatching request of type ListToolsRequest
+2025-08-10 20:48:46,214 DEBUG ci-advisor-mcp: list_tools called
+2025-08-10 20:49:46,228 ERROR ci-advisor-mcp: Server error: unhandled errors in a TaskGroup (1 sub-exception)
+  + Exception Group Traceback (most recent call last):
+  |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 257, in main
+  |     async with stdio_server() as (read_stream, write_stream):
+  |                ~~~~~~~~~~~~^^
+  |   File "C:\Python313\Lib\contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 85, in stdio_server
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 88, in stdio_server
+    |     yield read_stream, write_stream
+    |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 260, in main
+    |     await server.run(
+    |     ...<4 lines>...
+    |     )
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 574, in run
+    |     async with AsyncExitStack() as stack:
+    |                ~~~~~~~~~~~~~~^^
+    |   File "C:\Python313\Lib\contextlib.py", line 768, in __aexit__
+    |     raise exc
+    |   File "C:\Python313\Lib\contextlib.py", line 751, in __aexit__
+    |     cb_suppress = await cb(*exc_details)
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\shared\session.py", line 218, in __aexit__
+    |     return await self._task_group.__aexit__(exc_type, exc_val, exc_tb)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+    |     raise BaseExceptionGroup(
+    |         "unhandled errors in a TaskGroup", self._exceptions
+    |     ) from None
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Exception Group Traceback (most recent call last):
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 585, in run
+      |     async with anyio.create_task_group() as tg:
+      |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+      |     raise BaseExceptionGroup(
+      |         "unhandled errors in a TaskGroup", self._exceptions
+      |     ) from None
+      | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+      +-+---------------- 1 ----------------
+        | Traceback (most recent call last):
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 609, in _handle_message
+        |     await self._handle_request(message, req, session, lifespan_context, raise_exceptions)
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 657, in _handle_request
+        |     raise err
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 646, in _handle_request
+        |     response = await handler(req)
+        |                ^^^^^^^^^^^^^^^^^^
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 392, in handler
+        |     self._tool_cache[tool.name] = tool
+        |                      ^^^^^^^^^
+        | AttributeError: 'tuple' object has no attribute 'name'
+        +------------------------------------
+2025-08-10 20:49:46,233 INFO ci-advisor-mcp: Server shutdown complete
+2025-08-10 20:49:46,239 DEBUG asyncio: Close <ProactorEventLoop running=False closed=False debug=True>
+2025-08-10 20:53:37,012 INFO ci-advisor-mcp: File logging enabled: C:\LocalDevPipeline\mcp-devsecops-pipeline\mcp.log
+2025-08-10 20:53:37,012 INFO ci-advisor-mcp: Starting ci-advisor-mcp (level=DEBUG)
+2025-08-10 20:53:37,012 INFO ci-advisor-mcp: Server metadata: {'name': 'CI Advisor MCP Server', 'version': '1.0.0', 'description': 'Advisory-only MCP server for CI/CD best practices', 'capabilities': {'tools': False, 'resources': True, 'prompts': True}}
+2025-08-10 20:53:37,015 INFO ci-advisor-mcp: Server running on stdio (awaiting client)
+2025-08-10 20:53:37,037 DEBUG mcp.server.lowlevel.server: Received message: root=InitializedNotification(method='notifications/initialized', params=None, jsonrpc='2.0')
+2025-08-10 20:53:37,041 DEBUG mcp.server.lowlevel.server: Received message: <mcp.shared.session.RequestResponder object at 0x000001E900D5F890>
+2025-08-10 20:53:37,043 INFO mcp.server.lowlevel.server: Processing request of type ListToolsRequest
+2025-08-10 20:53:37,043 DEBUG mcp.server.lowlevel.server: Dispatching request of type ListToolsRequest
+2025-08-10 20:53:37,043 DEBUG ci-advisor-mcp: list_tools called
+2025-08-10 20:53:55,095 ERROR ci-advisor-mcp: Server error: unhandled errors in a TaskGroup (1 sub-exception)
+  + Exception Group Traceback (most recent call last):
+  |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 257, in main
+  |     async with stdio_server() as (read_stream, write_stream):
+  |                ~~~~~~~~~~~~^^
+  |   File "C:\Python313\Lib\contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 85, in stdio_server
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\stdio.py", line 88, in stdio_server
+    |     yield read_stream, write_stream
+    |   File "c:\LocalDevPipeline\mcp-devsecops-pipeline\mcp_server.py", line 260, in main
+    |     await server.run(
+    |     ...<4 lines>...
+    |     )
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 574, in run
+    |     async with AsyncExitStack() as stack:
+    |                ~~~~~~~~~~~~~~^^
+    |   File "C:\Python313\Lib\contextlib.py", line 768, in __aexit__
+    |     raise exc
+    |   File "C:\Python313\Lib\contextlib.py", line 751, in __aexit__
+    |     cb_suppress = await cb(*exc_details)
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\shared\session.py", line 218, in __aexit__
+    |     return await self._task_group.__aexit__(exc_type, exc_val, exc_tb)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+    |     raise BaseExceptionGroup(
+    |         "unhandled errors in a TaskGroup", self._exceptions
+    |     ) from None
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Exception Group Traceback (most recent call last):
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 585, in run
+      |     async with anyio.create_task_group() as tg:
+      |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+      |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\anyio\_backends\_asyncio.py", line 772, in __aexit__
+      |     raise BaseExceptionGroup(
+      |         "unhandled errors in a TaskGroup", self._exceptions
+      |     ) from None
+      | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+      +-+---------------- 1 ----------------
+        | Traceback (most recent call last):
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 609, in _handle_message
+        |     await self._handle_request(message, req, session, lifespan_context, raise_exceptions)
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 657, in _handle_request
+        |     raise err
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 646, in _handle_request
+        |     response = await handler(req)
+        |                ^^^^^^^^^^^^^^^^^^
+        |   File "C:\Users\AllNi\AppData\Roaming\Python\Python313\site-packages\mcp\server\lowlevel\server.py", line 392, in handler
+        |     self._tool_cache[tool.name] = tool
+        |                      ^^^^^^^^^
+        | AttributeError: 'tuple' object has no attribute 'name'
+        +------------------------------------
+2025-08-10 20:53:55,100 INFO ci-advisor-mcp: Server shutdown complete
+2025-08-10 20:53:55,104 DEBUG asyncio: Close <ProactorEventLoop running=False closed=False debug=True>

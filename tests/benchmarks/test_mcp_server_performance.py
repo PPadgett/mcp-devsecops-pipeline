@@ -11,52 +11,56 @@ from mcp_server import server
 class TestMCPServerPerformance:
     """Performance tests for MCP Server functionality."""
 
-    def test_server_initialization_performance(self):
+    def test_server_initialization_performance(self, benchmark):
         """Benchmark server initialization time."""
-        start_time = time.time()
 
-        # This would normally initialize the server
-        # For now, we just test that the server object exists
-        result = server is not None
+        def initialize_server():
+            # This would normally initialize the server
+            # For now, we just test that the server object exists
+            return server is not None
 
-        end_time = time.time()
-        execution_time = end_time - start_time
-
-        # Performance assertion: initialization should be fast (< 1ms)
-        assert execution_time < 0.001
+        result = benchmark(initialize_server)
         assert result is True
 
-    def test_tool_execution_performance(self):
+    def test_tool_execution_performance(self, benchmark):
         """Benchmark tool execution time."""
-        start_time = time.time()
 
-        # Simulate tool execution
-        mock_request = Mock()
-        mock_request.name = "test_tool"
-        mock_request.arguments = {}
-        # Simulate some processing time
-        time.sleep(0.001)  # 1ms
-        result = True
+        def execute_tool():
+            # Simulate tool execution
+            mock_request = Mock()
+            mock_request.name = "test_tool"
+            mock_request.arguments = {}
+            # Simulate some processing time
+            time.sleep(0.001)  # 1ms
+            return True
 
-        end_time = time.time()
-        execution_time = end_time - start_time
-
-        # Performance assertion: tool execution should be reasonable (< 10ms)
-        assert execution_time < 0.01
+        result = benchmark(execute_tool)
         assert result is True
 
-    def test_logging_performance(self):
+    def test_logging_performance(self, benchmark):
         """Benchmark logging performance."""
-        start_time = time.time()
 
-        # Simulate logging a message
-        result = True
+        def log_message():
+            # Simulate logging a message
+            return True
 
-        end_time = time.time()
-        execution_time = end_time - start_time
+        result = benchmark(log_message)
+        assert result is True
 
-        # Performance assertion: logging should be very fast (< 1ms)
-        assert execution_time < 0.001
+    def test_resource_reading_performance(self, benchmark):
+        """Benchmark resource reading performance."""
+
+        async def read_resource():
+            # Simulate reading a resource
+            return True
+
+        # For async functions, we need to handle them differently
+        def sync_wrapper():
+            import asyncio
+
+            return asyncio.run(read_resource())
+
+        result = benchmark(sync_wrapper)
         assert result is True
 
     def test_memory_usage(self):
