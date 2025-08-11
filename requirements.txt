@@ -8,6 +8,7 @@ pytest-cov==6.2.1
 pytest-asyncio==1.1.0
 pytest-mock==3.14.1
 
+
 # Linting and code quality
 flake8==7.3.0
 

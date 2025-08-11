@@ -4,7 +4,7 @@
 # HELP / HOW TO RUN
 # - GitHub: triggers on push, pull_request, or manual dispatch.
 # - Local with nektos/act:
-#     # Linux jobs (recommended image for act so tools like curl/apt are present):
+#     # Linux jobs (recommended image for act so curl/apt/node are present):
 #     act -P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-latest
 #
 #     # Windows job (PowerShell) under act (needs Windows containers + Nano Server):
@@ -123,7 +123,7 @@ env:
   TRIVY_IGNORE_UNFIXED: 'false'
 
   # ── DAST (ZAP) ──────────────────────────────────────────────────────────────
-  MCP_BASE_URL: ''                  # must be set by runner; DAST gate enforces non-empty
+  MCP_BASE_URL: 'http://localhost:8000'  # must be set by runner; DAST gate enforces non-empty
   ZAP_ARGS: '-a'                    # aggressive passive scan
   ZAP_RULES_FILE: '.zap/rules.tsv'  # optional tuning for ZAP rules
 
@@ -209,11 +209,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
+      # Under act we may lack curl/tar in the base image; install if needed and run gitleaks directly.
       - name: Run Gitleaks (act-compatible)
         if: ${{ env.ACT == 'true' }}
         run: |
           set -euo pipefail
-          # Ensure required tools exist inside act's base image (node:buster often lacks them)
           if ! command -v curl >/dev/null 2>&1; then
             if command -v apt-get >/dev/null 2>&1; then
               apt-get update -y
@@ -223,21 +224,15 @@ jobs:
             elif command -v dnf >/dev/null 2>&1; then
               dnf install -y curl tar ca-certificates
             else
-              echo "::error::No package manager found to install curl/tar."
-              exit 1
+              echo "::error::No package manager found to install curl/tar."; exit 1
             fi
           fi
-
           GL_VERSION=8.18.4
           curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz"
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks detect --source . --redact --no-git 2>&1 | tee gitleaks.log
-
-          # Optional: fail on warnings/deprecations if your global knob is on
           if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" gitleaks.log; then
-            echo "::error::Gitleaks output contains warnings/deprecations"
-            exit 1
-          fi
+            echo "::error::Gitleaks output contains warnings/deprecations"; exit 1; fi
 
       - name: Run Gitleaks (GitHub Action)
         if: ${{ env.ACT != 'true' }}
@@ -299,7 +294,6 @@ jobs:
 
           echo ">>> suppression count: ${found} (allowed: ${SUPPRESSION_MAX_ALLOWED})" | tee -a "${SUPPRESSION_REPORT}"
 
-          # Export for downstream steps (summary & conditional messaging)
           {
             echo "SUPPRESSIONS_FOUND=${found}"
             if [ "${found}" -gt "${SUPPRESSION_MAX_ALLOWED}" ]; then
@@ -309,18 +303,16 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
 
-          # Exit non-zero if the count exceeds allowed budget.
           if [ "${found}" -gt "${SUPPRESSION_MAX_ALLOWED}" ]; then
             echo "::error title=Anti-suppression policy gate::Detected ${found} suppression markers/config entries; policy forbids suppressing quality/security rules in CI. See Step Summary for details & fixes."
             exit 1
           fi
 
+      # Friendly explanation in the job summary so folks see *why* it failed and how to fix/override safely.
       - name: Explain findings & remediation (friendly summary)
         if: ${{ always() }}
         run: |
           set -euo pipefail
-
-          # Inputs from the scan step (fall back safely if missing)
           report="${SUPPRESSION_REPORT:-suppression-report.txt}"
           found="${SUPPRESSIONS_FOUND:-0}"
           blocked="${SUPPRESSIONS_BLOCKED:-0}"
@@ -330,49 +322,48 @@ jobs:
 
           if [ "$blocked" = "1" ]; then
             {
-              printf '%s\n' '### ❌ Anti-suppression policy gate blocked the run'
-              printf '%s\n' ''
-              printf '%s\n' '**Why this failed**'
-              printf '%s\n' '- The scan found suppression markers/configuration that *weaken* quality/security gates (e.g., ignoring lint rules, skipping tests, excluding files from coverage).'
-              printf '%s\n' '- Org policy forbids suppressions in CI by default:'
-              printf '%s\n' "  - \`CI_ALLOW_SUPPRESSIONS=${CI_ALLOW_SUPPRESSIONS}\` (0 = disallow; 1 = allow)"
-              printf '%s\n' "  - \`SUPPRESSION_ENFORCE=${SUPPRESSION_ENFORCE}\` (1 = enforce policy)"
-              printf '%s\n' "  - \`SUPPRESSION_MAX_ALLOWED=${SUPPRESSION_MAX_ALLOWED}\` (budget; 0 = none)"
-              printf '%s\n' ''
-              printf '%s\n' '**What was detected (first 50 lines)**'
-              printf '%s\n' '```'
-              if [ -f "$report" ]; then head -n 50 "$report"; else printf '%s\n' '(no report available)'; fi
-              printf '%s\n' '```'
-              printf '%s\n' ''
-              printf '%s\n' '**Examples of disallowed patterns**'
-              printf '%s\n' '- Inline tokens: `# noqa`, `# nosec`, `# pylint: disable=...`, `pragma: no cover`, Pester `-Skip`, `<!-- markdownlint-disable -->`'
-              printf '%s\n' '- Config keys that hide issues: `ignore`, `extend-ignore`, `per-file-ignores`, `exclude`, `omit`, `disable`, `filterwarnings = ignore`, `ignore-unfixed`'
-              printf '%s\n' ''
-              printf '%s\n' '**How to fix (preferred)**'
-              printf '%s\n' '1. Remove the inline suppression tokens from source files.'
-              printf '%s\n' '2. Tighten or remove the weakening keys from lint/test/scan configs.'
-              printf '%s\n' '3. If a suppression is truly justified, document it in code review with a ticket link and scope it narrowly.'
-              printf '%s\n' ''
-              printf '%s\n' '**Temporary overrides (not recommended)**'
-              printf '%s\n' '- Raise the budget: set `SUPPRESSION_MAX_ALLOWED` > 0.'
-              printf '%s\n' '- Allow suppressions globally: set `CI_ALLOW_SUPPRESSIONS=1` (audited exception only).'
+              echo "### ❌ Anti-suppression policy gate blocked the run"
+              echo
+              echo "**Why this failed**"
+              echo "- The scan found suppression markers/configuration that *weaken* quality/security gates (e.g., ignoring lint rules, skipping tests, excluding files from coverage)."
+              echo "- Org policy forbids suppressions in CI by default:"
+              echo "  - \`CI_ALLOW_SUPPRESSIONS=${CI_ALLOW_SUPPRESSIONS}\` (0 = disallow; 1 = allow)"
+              echo "  - \`SUPPRESSION_ENFORCE=${SUPPRESSION_ENFORCE}\` (1 = enforce policy)"
+              echo "  - \`SUPPRESSION_MAX_ALLOWED=${SUPPRESSION_MAX_ALLOWED}\` (budget; 0 = none)"
+              echo
+              echo "**What was detected (first 50 lines)**"
+              echo '```'
+              if [ -f "$report" ]; then head -n 50 "$report"; else echo "(no report available)"; fi
+              echo '```'
+              echo
+              echo "**Examples of disallowed patterns**"
+              echo "- Inline tokens: \`# noqa\`, \`# nosec\`, \`# pylint: disable=...\`, \`pragma: no cover\`, Pester \`-Skip\`, \`<!-- markdownlint-disable -->\`"
+              echo "- Config keys that hide issues: \`ignore\`, \`extend-ignore\`, \`per-file-ignores\`, \`exclude\`, \`omit\`, \`disable\`, \`filterwarnings = ignore\`, \`ignore-unfixed\`"
+              echo
+              echo "**How to fix (preferred)**"
+              echo "1. Remove the inline suppression tokens from source files."
+              echo "2. Tighten or remove the weakening keys from lint/test/scan configs."
+              echo "3. If a suppression is truly justified, document it in code review with a ticket link and scope it narrowly."
+              echo
+              echo "**Temporary overrides (not recommended)**"
+              echo "- Raise the budget: set \`SUPPRESSION_MAX_ALLOWED\` > 0."
+              echo "- Allow suppressions globally: set \`CI_ALLOW_SUPPRESSIONS=1\` (audited exception only)."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             {
-              printf '%s\n' '### ✅ Anti-suppression policy gate passed'
-              printf '%s\n' ''
-              printf '%s\n' "- No suppression markers/config entries were detected (found=${found}, allowed=${SUPPRESSION_MAX_ALLOWED})."
-              printf '%s\n' '- Teams must not disable rules, exclude files from coverage, or skip tests in CI.'
-              printf '%s\n' '- If you believe a suppression is justified, propose a narrowly scoped exception in code review.'
+              echo "### ✅ Anti-suppression policy gate passed"
+              echo
+              echo "- No suppression markers/config entries were detected (found=${found}, allowed=${SUPPRESSION_MAX_ALLOWED})."
+              echo "- Teams must not disable rules, exclude files from coverage, or skip tests in CI."
+              echo "- If you believe a suppression is justified, propose a narrowly scoped exception in code review."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-  
 
   # ────────────────────────────────────────────────────────────────────────────
   # 1) SECURITY — dependency pinning + SAST/SCA (Python/MCP)
   # ────────────────────────────────────────────────────────────────────────────
   security:
-    name: Security Pins & SAST/SCA
+    name: "Security Pins & SAST/SCA"   # '&' MUST be quoted in YAML
     runs-on: ubuntu-latest
     needs: [policy_guard]
     timeout-minutes: 15
@@ -419,7 +410,7 @@ jobs:
             echo "::error::pip-audit output contains warnings/deprecations"; exit 1; fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 2) PYTHON — lint, format, type, generate docs-as-code (Markdown), then coverage
+  # 2) PYTHON — lint, type, docs-as-code, then coverage
   # ────────────────────────────────────────────────────────────────────────────
   python:
     name: Python Lint, Type, Docs-as-Code, Coverage
@@ -503,7 +494,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${PDOC_OUTDIR}"
-          PYTHONPATH=. pdoc --output-format "${PDOC_FORMAT}" --output-dir "${PDOC_OUTDIR}" ${PDOC_MODULES} 2>&1 | tee pdoc.log
+          PYTHONPATH=. pdoc -d "${PDOC_FORMAT}" -o "${PDOC_OUTDIR}" ${PDOC_MODULES} 2>&1 | tee pdoc.log
           if [ "${FAIL_ON_WARNINGS}" = "1" ] && grep -Eiq "${WARN_REGEX}" pdoc.log; then
             echo "::error::pdoc output contains warnings/deprecations"; exit 1; fi
           find "${PDOC_OUTDIR}" -type f \( -name '*.md' -o -name '*.html' \) | grep . >/dev/null || (echo "::error::No Python docs were generated"; exit 1)
@@ -517,7 +508,7 @@ jobs:
             echo "::error::pytest emitted warnings/deprecations"; exit 1; fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 3) POWERSHELL — lint, security rules, generate docs-as-code (Markdown), then coverage
+  # 3) POWERSHELL — lint, security rules, docs-as-code, then coverage
   # ────────────────────────────────────────────────────────────────────────────
   powershell:
     # Under nektos/act, map windows-latest → nanoserver-dotnet-pwsh (see help above)
@@ -793,7 +784,8 @@ jobs:
           }
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 8) DOCS-AS-CODE QUALITY — lint, style, and link validation (runs after docs generation)
+  # 8) DOCS-AS-CODE QUALITY — lint, style, and link validation
+  #     (Upgraded to markdownlint-cli2 + remark while keeping write-good)
   # ────────────────────────────────────────────────────────────────────────────
   docs:
     name: Markdown Standards & Links
@@ -802,13 +794,25 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - run: npm i -g markdownlint-cli@0.39.0 write-good
-      - name: Lint Markdown (structure rules)
-        run: markdownlint "**/*.md" --ignore "node_modules/**"
-      - name: Style (prose clarity)
+
+      # Install modern Markdown linters (no deprecation warnings) + keep write-good
+      - name: Install doc linters
+        run: |
+          set -euo pipefail
+          npm i -g markdownlint-cli2@0.15.0 remark-cli@12 remark-preset-lint-recommended@6 write-good@1
+
+      - name: Lint Markdown (markdownlint-cli2)
+        run: markdownlint-cli2 "**/*.md" "#node_modules"
+
+      - name: Lint Markdown (remark recommended rules)
+        run: remark . --quiet --frail -u remark-preset-lint-recommended
+
+      - name: Style (write-good — plain-language checks)
         run: npx --yes write-good **/*.md
+
       - name: Link check (lychee) — strict (uses env args)
         uses: lycheeverse/lychee-action@v2
         with:
@@ -817,25 +821,25 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 9) SUPPLY CHAIN — SBOM (CycloneDX) + Trivy repo scan (ANY severity = fail)
+  # 9) SUPPLY CHAIN — SBOM (CycloneDX via Syft) + Trivy repo scan (ANY severity = fail)
+  #     Note: Using Syft (Go-based) avoids Python/pkg_resources deprecation warnings.
   # ────────────────────────────────────────────────────────────────────────────
   supplychain:
-    name: SBOM & Vulnerability Scan
+    name: "SBOM & Vulnerability Scan"  # '&' MUST be quoted in YAML
     runs-on: ubuntu-latest
     needs: [security]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      # SBOM generation (CycloneDX) — produces ${SBOM_OUTPUT}
-      - name: SBOM (CycloneDX for Python)
+      # SBOM generation (CycloneDX) via Syft Docker — produces ${SBOM_OUTPUT} without Python warnings
+      - name: SBOM (Syft → CycloneDX JSON via Docker)
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip pipx
-          pipx install cyclonedx-bom
-          cyclonedx-bom -o "${SBOM_OUTPUT}"
+          docker run --rm -v "$PWD:/repo" anchore/syft:latest -q /repo -o cyclonedx-json > "${SBOM_OUTPUT}"
+          test -s "${SBOM_OUTPUT}" || (echo "::error::SBOM file is empty"; exit 1)
 
-      # Trivy via Docker (universal — works in GitHub and under act; avoids action tag resolution)
+      # Trivy via Docker (universal — works in GitHub and under act)
       - name: Scan workspace (Trivy via Docker — universal)
         run: |
           set -euo pipefail
@@ -908,6 +912,7 @@ jobs:
           echo "----"                                           | tee -a results.txt
           cat results.txt
 
+      # Only meaningful when CI_SOFT_FAIL=1; in strict mode (default), failing jobs stop the pipeline earlier.
       - name: Fail-at-end if any job failed (honors golden toggles)
         if: ${{ env.CI_SOFT_FAIL == '1' && env.CI_FAIL_AT_END == '1' && (needs.secrets.result == 'failure' || needs.policy_guard.result == 'failure' || needs.security.result == 'failure' || needs.python.result == 'failure' || needs.powershell.result == 'failure' || needs.integration.result == 'failure' || needs.bdd_python.result == 'failure' || needs.bdd_powershell.result == 'failure' || needs.perf_python.result == 'failure' || needs.perf_powershell.result == 'failure' || needs.docs.result == 'failure' || needs.supplychain.result == 'failure' || needs.dast.result == 'failure') }}
         run: |
